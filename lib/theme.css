@@ -184,7 +184,8 @@ select {
   color: var(--cn-fg);
   font-size: 13.5px;
   line-height: 1.65;
-  word-break: break-word;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .cn-md > :first-child {
@@ -275,7 +276,8 @@ select {
   font-family: var(--cn-font-mono);
   font-size: 0.87em;
   color: var(--cn-fg);
-  word-break: break-word;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Tables (matched to Orca Chat UI clean dark/light tables) */

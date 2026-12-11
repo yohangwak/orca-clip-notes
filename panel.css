@@ -46,33 +46,53 @@
 .pn-count {
   font-size: 11px;
   color: var(--cn-muted-fg);
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 99px;
   background: var(--cn-bg);
   border: 1px solid var(--cn-border);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pn-header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.pn-paste-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
 }
 
 .pn-paste-zone {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 5px;
+  padding: 6px 8px;
   border-radius: 7px;
   border: 1px dashed color-mix(in srgb, var(--cn-fg) 22%, transparent);
   background: color-mix(in srgb, var(--cn-fg) 3%, var(--cn-bg));
   color: var(--cn-muted-fg);
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
   outline: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.pn-append-btn {
+  height: auto;
+  padding: 0 8px;
+  font-size: 11.5px;
+  flex-shrink: 0;
 }
 
 .pn-paste-zone:hover,
