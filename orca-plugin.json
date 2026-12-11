@@ -4,7 +4,7 @@
   "execution": "sandboxed-ui",
   "id": "clip-notes",
   "name": "Clip Notes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Smart Markdown note editor and sidebar scrapbook for Orca. Drag-copy any part of an Orca chat message (tables, headings, inline code badges, code blocks, lists, callouts, math) and paste directly into clean GFM Markdown without the 64KB HTML cutoff.",
   "author": {
     "name": "Yohan Gwak"

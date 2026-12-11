@@ -291,19 +291,12 @@ select {
 }
 
 .cn-table-actions {
-  position: absolute;
-  top: 5px;
-  right: 6px;
-  z-index: 3;
   display: flex;
+  justify-content: flex-end;
   gap: 4px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.cn-table-card:hover .cn-table-actions,
-.cn-table-card:focus-within .cn-table-actions {
-  opacity: 1;
+  padding: 5px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cn-border) 65%, transparent);
+  background: color-mix(in srgb, var(--cn-fg) 3%, var(--cn-card));
 }
 
 .cn-table-scroll {

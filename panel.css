@@ -3,7 +3,7 @@
 .pn-shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
   width: 100%;
   overflow: hidden;
   background: var(--cn-bg);
@@ -199,6 +199,7 @@
 
 /* Clip card */
 .pn-card {
+  flex-shrink: 0;
   border: 1px solid var(--cn-border);
   border-radius: 9px;
   background: var(--cn-card);
