@@ -1,0 +1,677 @@
+import { createStrings } from './lib/i18n.js'
+import { convertClipboardToMarkdown } from './lib/html-to-md.js'
+import { renderMarkdown } from './lib/md-render.js'
+import {
+  deriveTitleFromMarkdown,
+  extractSectionMarkdown,
+  buildAppendSeparator,
+  getMarkdownStats
+} from './lib/md-utils.js'
+
+const STORAGE_KEY = 'clip_notes_v1'
+const LOCAL_FALLBACK_KEY = 'orca_clip_notes_v1'
+const S = createStrings()
+
+const state = {
+  clips: [],
+  appendMode: false,
+  filter: 'all', // 'all' | 'pinned' | 'tag:<name>'
+  query: '',
+  editingId: null,
+  expandedIds: new Set(),
+  armedDeleteId: null,
+  renderedMap: new Map(), // clipId -> { tables, codeBlocks }
+  settings: {
+    appendSeparator: 'hr',
+    recoverHeaderlessTables: true,
+    convertTsvToTable: true,
+    stripChatChrome: true
+  }
+}
+
+const elTitle = document.getElementById('pn-title')
+const elCount = document.getElementById('pn-count')
+const btnAppendMode = document.getElementById('btn-append-mode')
+const btnNewClip = document.getElementById('btn-new-clip')
+const btnExportAll = document.getElementById('btn-export-all')
+const elPasteZone = document.getElementById('paste-zone')
+const elPasteZoneLabel = document.getElementById('paste-zone-label')
+const elSearch = document.getElementById('search-input')
+const elFilterBar = document.getElementById('filter-bar')
+const elList = document.getElementById('clip-list')
+const elEmpty = document.getElementById('pn-empty')
+
+const elToast = document.getElementById('toast')
+const elToastText = document.getElementById('toast-text')
+const elToastAction = document.getElementById('toast-action')
+let toastTimer = null
+
+function initStaticLabels() {
+  elTitle.textContent = S.panelTitle
+  btnNewClip.textContent = `+ ${S.newClip}`
+  btnExportAll.textContent = S.exportMd
+  btnExportAll.title = S.exportAll
+  elPasteZoneLabel.textContent = S.pasteHereBox
+  elSearch.placeholder = S.searchPlaceholder
+  document.getElementById('pn-empty-title').textContent = S.panelEmptyTitle
+  document.getElementById('pn-empty-desc').textContent = S.panelEmptyDesc
+}
+
+function showToast(message, actionLabel = null, onAction = null, durationMs = 3400) {
+  if (toastTimer) clearTimeout(toastTimer)
+  elToastText.textContent = message
+  if (actionLabel && onAction) {
+    elToastAction.textContent = actionLabel
+    elToastAction.classList.remove('hidden')
+    elToastAction.onclick = () => {
+      hideToast()
+      onAction()
+    }
+  } else {
+    elToastAction.classList.add('hidden')
+    elToastAction.onclick = null
+  }
+  elToast.classList.add('visible')
+  toastTimer = setTimeout(hideToast, durationMs)
+}
+
+function hideToast() {
+  elToast.classList.remove('visible')
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  }
+}
+
+function uid() {
+  return `clip_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+}
+
+function formatTime(ts) {
+  const d = new Date(ts)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+async function loadClips() {
+  try {
+    if (window.orca && window.orca.host && window.orca.host.has('storage.get')) {
+      const res = await window.orca.host.call('storage.get', { key: STORAGE_KEY })
+      if (res && Array.isArray(res.value)) {
+        state.clips = res.value
+        return
+      }
+    }
+  } catch {
+    // Fall back to localStorage
+  }
+  try {
+    const raw = localStorage.getItem(LOCAL_FALLBACK_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) state.clips = parsed
+    }
+  } catch {
+    state.clips = []
+  }
+}
+
+async function saveClips() {
+  try {
+    localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(state.clips))
+  } catch {
+    // Ignore quota error
+  }
+  try {
+    if (window.orca && window.orca.host && window.orca.host.has('storage.set')) {
+      await window.orca.host.call('storage.set', { key: STORAGE_KEY, value: state.clips })
+    }
+  } catch {
+    // Ignore if capability missing
+  }
+}
+
+async function loadSettings() {
+  if (!window.orca || !window.orca.host || !window.orca.host.has('settings.get')) return
+  try {
+    const res = await window.orca.host.call('settings.get', {})
+    if (res && res.settings) {
+      state.settings = { ...state.settings, ...res.settings }
+    }
+  } catch {
+    // Use defaults
+  }
+}
+
+function updateAppendButton() {
+  btnAppendMode.textContent = state.appendMode ? `↳ ${S.appendModeOn}` : S.appendModeOff
+  btnAppendMode.classList.toggle('active', state.appendMode)
+  btnAppendMode.classList.toggle('success', state.appendMode)
+}
+
+function allTags() {
+  const counts = new Map()
+  for (const c of state.clips) {
+    for (const t of c.tags || []) {
+      counts.set(t, (counts.get(t) || 0) + 1)
+    }
+  }
+  return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])
+}
+
+function filteredClips() {
+  const q = state.query.trim().toLowerCase()
+  const list = state.clips.filter((c) => {
+    if (state.filter === 'pinned' && !c.pinned) return false
+    if (state.filter.startsWith('tag:')) {
+      const tag = state.filter.slice(4)
+      if (!(c.tags || []).includes(tag)) return false
+    }
+    if (q) {
+      const hay = `${c.title || ''}\n${c.markdown || ''}\n${(c.tags || []).map((t) => `#${t}`).join(' ')}`.toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+
+  return list.sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
+    return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+  })
+}
+
+function renderFilters() {
+  elFilterBar.innerHTML = ''
+  const pills = [
+    { id: 'all', label: S.filterAll },
+    { id: 'pinned', label: `★ ${S.filterPinned}` }
+  ]
+  for (const [tag, count] of allTags()) {
+    pills.push({ id: `tag:${tag}`, label: `#${tag} (${count})` })
+  }
+
+  for (const p of pills) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `pn-filter-pill${state.filter === p.id ? ' active' : ''}`
+    btn.textContent = p.label
+    btn.addEventListener('click', () => {
+      state.filter = p.id
+      render()
+    })
+    elFilterBar.appendChild(btn)
+  }
+}
+
+function render() {
+  elCount.textContent = S.footerClips(state.clips.length)
+  updateAppendButton()
+  renderFilters()
+
+  const items = filteredClips()
+  const isEmpty = items.length === 0
+  elList.classList.toggle('hidden', isEmpty)
+  elEmpty.classList.toggle('hidden', !isEmpty)
+  elList.innerHTML = ''
+  state.renderedMap.clear()
+
+  for (const clip of items) {
+    const isEditing = state.editingId === clip.id
+    const isExpanded = state.expandedIds.has(clip.id) || (clip.markdown || '').length < 480
+    const stats = getMarkdownStats(clip.markdown || '')
+
+    const card = document.createElement('article')
+    card.className = `pn-card${clip.pinned ? ' pinned' : ''}`
+    card.dataset.clipId = clip.id
+
+    // Card header
+    const head = document.createElement('div')
+    head.className = 'pn-card-head'
+
+    const meta = document.createElement('div')
+    meta.className = 'pn-card-meta'
+
+    const titleEl = document.createElement('div')
+    titleEl.className = 'pn-card-title'
+    titleEl.textContent = clip.title || deriveTitleFromMarkdown(clip.markdown, S.untitledClip)
+    titleEl.title = titleEl.textContent
+    titleEl.addEventListener('click', () => {
+      if (state.expandedIds.has(clip.id)) state.expandedIds.delete(clip.id)
+      else state.expandedIds.add(clip.id)
+      render()
+    })
+
+    const sub = document.createElement('div')
+    sub.className = 'pn-card-sub'
+    const parts = [formatTime(clip.updatedAt || clip.createdAt)]
+    if (stats.tables > 0) parts.push(S.footerTables(stats.tables))
+    parts.push(S.footerLines(stats.lines))
+    sub.textContent = parts.join(' · ')
+
+    meta.appendChild(titleEl)
+    meta.appendChild(sub)
+
+    const actions = document.createElement('div')
+    actions.className = 'pn-card-actions'
+
+    const btnPin = document.createElement('button')
+    btnPin.type = 'button'
+    btnPin.className = `pn-icon-btn${clip.pinned ? ' active' : ''}`
+    btnPin.textContent = clip.pinned ? '★' : '☆'
+    btnPin.title = clip.pinned ? S.unpin : S.pin
+    btnPin.addEventListener('click', async () => {
+      clip.pinned = !clip.pinned
+      await saveClips()
+      render()
+    })
+
+    const btnCopy = document.createElement('button')
+    btnCopy.type = 'button'
+    btnCopy.className = 'pn-icon-btn'
+    btnCopy.textContent = S.copyMd
+    btnCopy.addEventListener('click', async () => {
+      if (await copyToClipboard(clip.markdown || '')) {
+        showToast(`${S.copyMd} — ${S.copied}`)
+      }
+    })
+
+    const btnEdit = document.createElement('button')
+    btnEdit.type = 'button'
+    btnEdit.className = `pn-icon-btn${isEditing ? ' active' : ''}`
+    btnEdit.textContent = isEditing ? S.done : S.edit
+    btnEdit.addEventListener('click', async () => {
+      if (isEditing) {
+        state.editingId = null
+        await saveClips()
+      } else {
+        state.editingId = clip.id
+        state.expandedIds.add(clip.id)
+      }
+      render()
+    })
+
+    const btnDel = document.createElement('button')
+    btnDel.type = 'button'
+    const armed = state.armedDeleteId === clip.id
+    btnDel.className = `pn-icon-btn${armed ? ' danger-arm' : ''}`
+    btnDel.textContent = armed ? '?' : '✕'
+    btnDel.title = armed ? S.confirmDelete : S.delete
+    btnDel.addEventListener('click', async () => {
+      if (state.armedDeleteId !== clip.id) {
+        state.armedDeleteId = clip.id
+        render()
+        setTimeout(() => {
+          if (state.armedDeleteId === clip.id) {
+            state.armedDeleteId = null
+            render()
+          }
+        }, 3000)
+        return
+      }
+      state.clips = state.clips.filter((c) => c.id !== clip.id)
+      state.armedDeleteId = null
+      if (state.editingId === clip.id) state.editingId = null
+      await saveClips()
+      render()
+    })
+
+    actions.append(btnPin, btnCopy, btnEdit, btnDel)
+    head.append(meta, actions)
+    card.appendChild(head)
+
+    // Card body
+    const body = document.createElement('div')
+    body.className = `pn-card-body${!isEditing && !isExpanded ? ' collapsed' : ''}`
+
+    if (isEditing) {
+      const ta = document.createElement('textarea')
+      ta.className = 'pn-card-editor'
+      ta.value = clip.markdown || ''
+      ta.spellcheck = false
+      ta.addEventListener('input', () => {
+        clip.markdown = ta.value
+        clip.title = deriveTitleFromMarkdown(ta.value, S.untitledClip)
+        clip.updatedAt = Date.now()
+        saveClips()
+      })
+      ta.addEventListener('paste', (e) => {
+        handleTextareaSmartPaste(e, ta, clip)
+      })
+      body.appendChild(ta)
+      requestAnimationFrame(() => ta.focus())
+    } else {
+      const rendered = renderMarkdown(clip.markdown || '', S)
+      state.renderedMap.set(clip.id, rendered)
+      const mdWrap = document.createElement('div')
+      mdWrap.className = 'cn-md'
+      mdWrap.innerHTML = rendered.html
+      wirePreviewInteractions(mdWrap, clip, rendered)
+      body.appendChild(mdWrap)
+    }
+    card.appendChild(body)
+
+    // Card footer (tags + expand + export)
+    const foot = document.createElement('div')
+    foot.className = 'pn-card-foot'
+
+    const tagsWrap = document.createElement('div')
+    tagsWrap.className = 'pn-tags'
+    for (const tag of clip.tags || []) {
+      const pill = document.createElement('span')
+      pill.className = 'pn-tag'
+      pill.textContent = `#${tag}`
+      const rm = document.createElement('button')
+      rm.type = 'button'
+      rm.className = 'pn-tag-rm'
+      rm.textContent = '×'
+      rm.addEventListener('click', async () => {
+        clip.tags = (clip.tags || []).filter((t) => t !== tag)
+        await saveClips()
+        render()
+      })
+      pill.appendChild(rm)
+      tagsWrap.appendChild(pill)
+    }
+
+    const tagInput = document.createElement('input')
+    tagInput.type = 'text'
+    tagInput.className = 'pn-tag-input'
+    tagInput.placeholder = S.addTagPlaceholder
+    tagInput.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        const raw = tagInput.value.trim().replace(/^#/, '').replace(/\s+/g, '-')
+        if (!raw) return
+        clip.tags = Array.from(new Set([...(clip.tags || []), raw]))
+        tagInput.value = ''
+        await saveClips()
+        render()
+      }
+    })
+    tagsWrap.appendChild(tagInput)
+
+    const footRight = document.createElement('div')
+    footRight.className = 'pn-card-actions'
+
+    if (!isEditing && (clip.markdown || '').length >= 480) {
+      const btnToggle = document.createElement('button')
+      btnToggle.type = 'button'
+      btnToggle.className = 'pn-icon-btn'
+      btnToggle.textContent = isExpanded ? '▲' : '▼'
+      btnToggle.addEventListener('click', () => {
+        if (state.expandedIds.has(clip.id)) state.expandedIds.delete(clip.id)
+        else state.expandedIds.add(clip.id)
+        render()
+      })
+      footRight.appendChild(btnToggle)
+    }
+
+    const btnSaveOne = document.createElement('button')
+    btnSaveOne.type = 'button'
+    btnSaveOne.className = 'pn-icon-btn'
+    btnSaveOne.textContent = '.md'
+    btnSaveOne.title = S.exportMd
+    btnSaveOne.addEventListener('click', () => exportMarkdown(clip.markdown || '', `${slugName(clip.title)}.md`))
+    footRight.appendChild(btnSaveOne)
+
+    foot.append(tagsWrap, footRight)
+    card.appendChild(foot)
+
+    elList.appendChild(card)
+  }
+}
+
+function slugName(title) {
+  return (
+    String(title || 'clip')
+      .toLowerCase()
+      .replace(/[^a-z0-9가-힣_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 42) || 'clip'
+  )
+}
+
+function wirePreviewInteractions(container, clip, rendered) {
+  container.addEventListener('click', async (e) => {
+    const link = e.target.closest('a[data-external-url]')
+    if (link) {
+      e.preventDefault()
+      const url = link.dataset.externalUrl
+      if (url && window.orca && window.orca.shell && typeof window.orca.shell.openExternal === 'function') {
+        try {
+          await window.orca.shell.openExternal(url)
+        } catch {
+          // Ignore
+        }
+      }
+      return
+    }
+
+    const btn = e.target.closest('[data-action]')
+    if (!btn) return
+    const action = btn.dataset.action
+    if (action === 'copy-table-md') {
+      const t = rendered.tables[Number(btn.dataset.tableIdx)]
+      if (t && (await copyToClipboard(t.markdown))) showToast(`${S.copyMd} — ${S.copied}`)
+    } else if (action === 'copy-table-csv') {
+      const t = rendered.tables[Number(btn.dataset.tableIdx)]
+      if (t && (await copyToClipboard(t.csv))) showToast(`${S.copyCsv} — ${S.copied}`)
+    } else if (action === 'copy-code') {
+      const cb = rendered.codeBlocks[Number(btn.dataset.codeIdx)]
+      if (cb && (await copyToClipboard(cb.code))) showToast(S.copied)
+    } else if (action === 'copy-section') {
+      const sec = extractSectionMarkdown(clip.markdown || '', Number(btn.dataset.headingLine), Number(btn.dataset.headingLevel))
+      if (sec && (await copyToClipboard(sec))) showToast(`${S.copySection} — ${S.copied}`)
+    }
+  })
+
+  container.addEventListener('change', async (e) => {
+    const box = e.target.closest('input.cn-task-box')
+    if (!box) return
+    const lineIdx = Number(box.dataset.taskLine)
+    const lines = (clip.markdown || '').replace(/\r\n?/g, '\n').split('\n')
+    if (lineIdx < 0 || lineIdx >= lines.length) return
+    lines[lineIdx] = lines[lineIdx].replace(/^(\s*(?:[-*+]|\d+\.)\s+)\[[ xX]\]/, `$1[${box.checked ? 'x' : ' '}]`)
+    clip.markdown = lines.join('\n')
+    clip.updatedAt = Date.now()
+    await saveClips()
+    render()
+  })
+}
+
+function handleTextareaSmartPaste(event, ta, clip) {
+  const dt = event.clipboardData
+  if (!dt) return
+  const html = dt.getData('text/html') || ''
+  const plain = dt.getData('text/plain') || ''
+  if (!html && !plain) return
+
+  event.preventDefault()
+  const converted = convertClipboardToMarkdown({
+    html,
+    plain,
+    options: {
+      recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
+      convertTsvToTable: state.settings.convertTsvToTable,
+      stripChatChrome: state.settings.stripChatChrome
+    }
+  })
+
+  const start = ta.selectionStart
+  const end = ta.selectionEnd
+  const before = ta.value
+  const next = before.slice(0, start) + converted.markdown + before.slice(end)
+  ta.value = next
+  ta.setSelectionRange(start + converted.markdown.length, start + converted.markdown.length)
+  clip.markdown = next
+  clip.title = deriveTitleFromMarkdown(next, S.untitledClip)
+  clip.updatedAt = Date.now()
+  saveClips()
+}
+
+async function handleGlobalPaste(event) {
+  const active = document.activeElement
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+    return
+  }
+  const dt = event.clipboardData
+  if (!dt) return
+  const html = dt.getData('text/html') || ''
+  const plain = dt.getData('text/plain') || ''
+  if (!html && !plain) return
+
+  event.preventDefault()
+
+  const converted = convertClipboardToMarkdown({
+    html,
+    plain,
+    options: {
+      recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
+      convertTsvToTable: state.settings.convertTsvToTable,
+      stripChatChrome: state.settings.stripChatChrome
+    }
+  })
+
+  const now = Date.now()
+  const md = converted.markdown
+  if (!md.trim()) return
+
+  if (state.appendMode && state.clips.length > 0) {
+    const target = [...state.clips].sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt))[0]
+    const prevMd = target.markdown || ''
+    const sep = prevMd.trim() ? buildAppendSeparator(state.settings.appendSeparator) : ''
+    target.markdown = prevMd.trim() ? prevMd.trimEnd() + sep + md : md
+    target.updatedAt = now
+    state.expandedIds.add(target.id)
+    await saveClips()
+    render()
+
+    showToast(
+      S.pasteAppended,
+      converted.kind === 'html' && plain && md !== plain ? S.switchToPlain : null,
+      async () => {
+        target.markdown = prevMd.trim() ? prevMd.trimEnd() + sep + plain : plain
+        target.updatedAt = Date.now()
+        await saveClips()
+        render()
+      }
+    )
+    return
+  }
+
+  const clip = {
+    id: uid(),
+    title: deriveTitleFromMarkdown(md, S.untitledClip),
+    markdown: md,
+    tags: [],
+    pinned: false,
+    createdAt: now,
+    updatedAt: now
+  }
+  state.clips.unshift(clip)
+  state.expandedIds.add(clip.id)
+  await saveClips()
+  render()
+
+  showToast(
+    `${S.clipSaved}${converted.stats.tables ? ` (${S.statTables(converted.stats.tables)})` : ''}`,
+    converted.kind === 'html' && plain && md !== plain ? S.switchToPlain : null,
+    async () => {
+      clip.markdown = plain
+      clip.title = deriveTitleFromMarkdown(plain, S.untitledClip)
+      clip.updatedAt = Date.now()
+      await saveClips()
+      render()
+    }
+  )
+}
+
+async function exportMarkdown(text, filename) {
+  if (window.orca && window.orca.files && typeof window.orca.files.saveAs === 'function') {
+    try {
+      const bytes = new TextEncoder().encode(text)
+      await window.orca.files.saveAs({
+        suggestedName: filename,
+        mimeType: 'text/markdown',
+        data: bytes.buffer
+      })
+      return
+    } catch {
+      // Fall through to copy
+    }
+  }
+  if (await copyToClipboard(text)) {
+    showToast(S.copied)
+  }
+}
+
+function wireEvents() {
+  btnAppendMode.addEventListener('click', () => {
+    state.appendMode = !state.appendMode
+    updateAppendButton()
+  })
+
+  btnNewClip.addEventListener('click', async () => {
+    const now = Date.now()
+    const clip = {
+      id: uid(),
+      title: S.untitledClip,
+      markdown: '',
+      tags: [],
+      pinned: false,
+      createdAt: now,
+      updatedAt: now
+    }
+    state.clips.unshift(clip)
+    state.editingId = clip.id
+    state.expandedIds.add(clip.id)
+    await saveClips()
+    render()
+  })
+
+  btnExportAll.addEventListener('click', () => {
+    const combined = filteredClips()
+      .map((c) => c.markdown || '')
+      .filter(Boolean)
+      .join('\n\n---\n\n')
+    if (combined) exportMarkdown(combined, 'clip-notes-export.md')
+  })
+
+  elPasteZone.addEventListener('click', () => {
+    elPasteZone.focus()
+  })
+
+  elSearch.addEventListener('input', () => {
+    state.query = elSearch.value
+    render()
+  })
+
+  window.addEventListener('paste', handleGlobalPaste)
+}
+
+async function boot() {
+  initStaticLabels()
+  wireEvents()
+  await loadSettings()
+  await loadClips()
+  render()
+}
+
+boot()

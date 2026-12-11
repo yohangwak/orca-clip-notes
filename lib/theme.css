@@ -1,0 +1,499 @@
+/* Shared Orca-native theme and Chat-UI-matched Markdown styles for Clip Notes */
+
+:root {
+  --cn-bg: var(--orca-background, #111216);
+  --cn-fg: var(--orca-foreground, #e7e9ee);
+  --cn-card: var(--orca-card, #181a20);
+  --cn-card-fg: var(--orca-card-foreground, #e7e9ee);
+  --cn-muted: var(--orca-muted, #1f222a);
+  --cn-muted-fg: var(--orca-muted-foreground, #969da9);
+  --cn-accent: var(--orca-accent, #252934);
+  --cn-accent-fg: var(--orca-accent-foreground, #f2f4f8);
+  --cn-primary: var(--orca-primary, #e7e9ee);
+  --cn-primary-fg: var(--orca-primary-foreground, #111216);
+  --cn-border: var(--orca-border, rgba(255, 255, 255, 0.11));
+  --cn-ring: var(--orca-ring, #60a5fa);
+  --cn-radius: var(--orca-radius, 8px);
+  --cn-font-sans: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Segoe UI", sans-serif);
+  --cn-font-mono: var(--orca-font-mono, ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace);
+
+  --cn-code-bg: color-mix(in srgb, var(--cn-fg) 8%, var(--cn-bg));
+  --cn-code-border: color-mix(in srgb, var(--cn-fg) 12%, transparent);
+  --cn-table-head-bg: color-mix(in srgb, var(--cn-fg) 5%, var(--cn-bg));
+  --cn-table-hover-bg: color-mix(in srgb, var(--cn-fg) 3.5%, transparent);
+  --cn-link: #60a5fa;
+  --cn-ok: #34d399;
+  --cn-warn: #fbbf24;
+  --cn-danger: #f87171;
+}
+
+html.light {
+  --cn-link: #2563eb;
+  --cn-ok: #059669;
+  --cn-warn: #d97706;
+  --cn-danger: #dc2626;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--cn-bg);
+  color: var(--cn-fg);
+  font-family: var(--cn-font-sans);
+  font-size: 13.5px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* Shared icon/pill buttons */
+.cn-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--cn-border);
+  background: transparent;
+  color: var(--cn-muted-fg);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.cn-btn:hover {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+}
+
+.cn-btn.active {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+  border-color: color-mix(in srgb, var(--cn-fg) 22%, transparent);
+}
+
+.cn-btn.primary {
+  background: var(--cn-primary);
+  color: var(--cn-primary-fg);
+  border-color: transparent;
+}
+
+.cn-btn.primary:hover {
+  opacity: 0.9;
+}
+
+.cn-btn.success {
+  color: var(--cn-ok);
+  border-color: color-mix(in srgb, var(--cn-ok) 40%, transparent);
+}
+
+.cn-btn.danger:hover {
+  color: var(--cn-danger);
+  border-color: color-mix(in srgb, var(--cn-danger) 45%, transparent);
+}
+
+.cn-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+
+.cn-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--cn-border);
+  background: var(--cn-card);
+  color: var(--cn-muted-fg);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cn-chip-btn:hover {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+}
+
+/* Toast banner */
+.cn-toast {
+  position: fixed;
+  right: 14px;
+  bottom: 38px;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 28px));
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--cn-border);
+  background: var(--cn-card);
+  color: var(--cn-fg);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.cn-toast.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.cn-toast-badge {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cn-ok);
+  flex-shrink: 0;
+}
+
+.cn-toast-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chat-UI-matched Markdown rendering */
+.cn-md {
+  color: var(--cn-fg);
+  font-size: 13.5px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+.cn-md > :first-child {
+  margin-top: 0;
+}
+
+.cn-md > :last-child {
+  margin-bottom: 0;
+}
+
+.cn-heading-wrap {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 20px;
+  margin-bottom: 10px;
+}
+
+.cn-heading-wrap:first-child {
+  margin-top: 0;
+}
+
+.cn-h {
+  margin: 0;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.cn-h1 {
+  font-size: 19px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--cn-border);
+  flex: 1;
+}
+
+.cn-h2 {
+  font-size: 16.5px;
+}
+
+.cn-h3 {
+  font-size: 14.5px;
+}
+
+.cn-h4,
+.cn-h5,
+.cn-h6 {
+  font-size: 13.5px;
+  color: var(--cn-muted-fg);
+}
+
+.cn-hover-btn {
+  opacity: 0;
+  flex-shrink: 0;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--cn-border);
+  background: var(--cn-card);
+  color: var(--cn-muted-fg);
+  font-size: 11px;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.cn-heading-wrap:hover .cn-hover-btn,
+.cn-hover-btn:focus-visible {
+  opacity: 1;
+}
+
+.cn-hover-btn:hover {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+}
+
+.cn-p {
+  margin: 0 0 11px;
+}
+
+/* Inline code pill (matches Orca Chat UI badges) */
+.cn-inline-code {
+  display: inline;
+  padding: 1.5px 5.5px;
+  border-radius: 5px;
+  background: var(--cn-code-bg);
+  border: 1px solid var(--cn-code-border);
+  font-family: var(--cn-font-mono);
+  font-size: 0.87em;
+  color: var(--cn-fg);
+  word-break: break-word;
+}
+
+/* Tables (matched to Orca Chat UI clean dark/light tables) */
+.cn-table-card {
+  position: relative;
+  margin: 14px 0 16px;
+  border: 1px solid var(--cn-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cn-card) 45%, var(--cn-bg));
+  overflow: hidden;
+}
+
+.cn-table-actions {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.cn-table-card:hover .cn-table-actions,
+.cn-table-card:focus-within .cn-table-actions {
+  opacity: 1;
+}
+
+.cn-table-scroll {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.cn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.cn-table thead th {
+  background: var(--cn-table-head-bg);
+  color: var(--cn-fg);
+  font-weight: 600;
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--cn-border);
+  white-space: nowrap;
+}
+
+.cn-table tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cn-border) 65%, transparent);
+  vertical-align: top;
+}
+
+.cn-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cn-table tbody tr:hover {
+  background: var(--cn-table-hover-bg);
+}
+
+/* Fenced code blocks */
+.cn-code-block {
+  margin: 12px 0;
+  border: 1px solid var(--cn-border);
+  border-radius: 8px;
+  background: var(--cn-code-bg);
+  overflow: hidden;
+}
+
+.cn-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--cn-border);
+  background: color-mix(in srgb, var(--cn-fg) 4%, transparent);
+}
+
+.cn-code-lang {
+  font-family: var(--cn-font-mono);
+  font-size: 11px;
+  color: var(--cn-muted-fg);
+}
+
+.cn-code-block pre {
+  margin: 0;
+  padding: 11px 13px;
+  overflow-x: auto;
+  font-family: var(--cn-font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* Lists & Checklists */
+.cn-list {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+
+.cn-list li {
+  margin: 4px 0;
+}
+
+.cn-task-list {
+  list-style: none;
+  padding-left: 4px;
+}
+
+.cn-task-label {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.cn-task-box {
+  margin-top: 4px;
+  accent-color: var(--cn-link);
+  cursor: pointer;
+}
+
+.cn-task-done {
+  text-decoration: line-through;
+  color: var(--cn-muted-fg);
+}
+
+/* Blockquotes & Callouts */
+.cn-blockquote {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--cn-fg) 30%, transparent);
+  color: var(--cn-muted-fg);
+  background: color-mix(in srgb, var(--cn-fg) 3%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+
+.cn-callout {
+  margin: 12px 0;
+  padding: 10px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--cn-border);
+  border-left-width: 3px;
+  background: color-mix(in srgb, var(--cn-fg) 3.5%, transparent);
+}
+
+.cn-callout-note { border-left-color: #60a5fa; }
+.cn-callout-tip { border-left-color: #34d399; }
+.cn-callout-important { border-left-color: #a78bfa; }
+.cn-callout-warning { border-left-color: #fbbf24; }
+.cn-callout-caution { border-left-color: #f87171; }
+
+.cn-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  font-size: 12.5px;
+  margin-bottom: 5px;
+}
+
+/* Links, HR, Math, Images */
+.cn-link {
+  color: var(--cn-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.cn-hr {
+  border: none;
+  border-top: 1px solid var(--cn-border);
+  margin: 18px 0;
+}
+
+.cn-math-inline {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cn-link) 12%, transparent);
+  font-family: var(--cn-font-mono);
+  font-size: 0.9em;
+}
+
+.cn-math-block {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--cn-code-bg);
+  border: 1px solid var(--cn-border);
+  overflow-x: auto;
+  font-family: var(--cn-font-mono);
+  font-size: 12.5px;
+}
+
+.cn-img {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--cn-border);
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--cn-fg) 18%, transparent);
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--cn-fg) 30%, transparent);
+}

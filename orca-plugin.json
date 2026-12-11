@@ -1,0 +1,97 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "sandboxed-ui",
+  "id": "clip-notes",
+  "name": "Clip Notes",
+  "version": "0.1.0",
+  "description": "Smart Markdown note editor and sidebar scrapbook for Orca. Drag-copy any part of an Orca chat message (tables, headings, inline code badges, code blocks, lists, callouts, math) and paste directly into clean GFM Markdown without the 64KB HTML cutoff.",
+  "author": {
+    "name": "Yohan Gwak"
+  },
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "pluginApi": 1,
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "clip-markdown",
+        "title": "Clip Notes",
+        "extensions": [".clip.md", ".md", ".markdown"],
+        "entry": "editor.html",
+        "priority": "default",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "new-clip-note",
+        "title": "New Clip Note",
+        "extension": ".clip.md"
+      }
+    ],
+    "panels": [
+      {
+        "id": "scrapbook",
+        "title": "Clip Notes",
+        "icon": {
+          "path": "M9 3h6a2 2 0 0 1 2 2h1a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1a2 2 0 0 1 2-2zm0 2v1h6V5H9zm-1 6h8m-8 4h5",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "settings": [
+      {
+        "key": "defaultEditorView",
+        "title": "Default Editor View",
+        "description": "Initial view mode when opening a Clip Note.",
+        "type": "string",
+        "enum": ["preview", "split", "source"],
+        "enumLabels": ["Preview (Chat-style)", "Split (Source + Preview)", "Source (Markdown)"],
+        "default": "preview"
+      },
+      {
+        "key": "appendSeparator",
+        "title": "Clip Append Separator",
+        "description": "Separator inserted between consecutive clips pasted in Preview mode or Append mode.",
+        "type": "string",
+        "enum": ["hr", "timestamp", "blank"],
+        "enumLabels": ["Horizontal Rule (---)", "Timestamp Heading", "Blank Line Only"],
+        "default": "hr"
+      },
+      {
+        "key": "recoverHeaderlessTables",
+        "title": "Recover Headerless Partial Tables",
+        "description": "Automatically turn partial table drags (without the header row) into valid GFM tables.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "convertTsvToTable",
+        "title": "Convert Tab-Separated Text to Tables",
+        "description": "Automatically convert pasted multi-row tab-separated text into GFM Markdown tables.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "stripChatChrome",
+        "title": "Strip Chat UI Chrome on Paste",
+        "description": "Remove accidentally selected Copy buttons, timestamps, and visual directives when pasting from Orca Chat.",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" }
+  ]
+}

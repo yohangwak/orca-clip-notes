@@ -1,0 +1,375 @@
+/* Clip Notes Sidebar Panel Layout */
+
+.pn-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  background: var(--cn-bg);
+}
+
+.hidden {
+  display: none !important;
+}
+
+.pn-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--cn-border);
+  background: var(--cn-card);
+  flex-shrink: 0;
+}
+
+.pn-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pn-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pn-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.pn-count {
+  font-size: 11px;
+  color: var(--cn-muted-fg);
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--cn-bg);
+  border: 1px solid var(--cn-border);
+}
+
+.pn-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pn-paste-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px dashed color-mix(in srgb, var(--cn-fg) 22%, transparent);
+  background: color-mix(in srgb, var(--cn-fg) 3%, var(--cn-bg));
+  color: var(--cn-muted-fg);
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.pn-paste-zone:hover,
+.pn-paste-zone:focus {
+  border-color: var(--cn-link);
+  background: color-mix(in srgb, var(--cn-link) 8%, var(--cn-bg));
+  color: var(--cn-fg);
+}
+
+.pn-paste-icon {
+  color: var(--cn-link);
+}
+
+.pn-search-row {
+  display: flex;
+}
+
+.pn-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--cn-border);
+  background: var(--cn-bg);
+  color: var(--cn-fg);
+  font-size: 12px;
+  outline: none;
+}
+
+.pn-search:focus {
+  border-color: var(--cn-link);
+}
+
+.pn-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 1px;
+}
+
+.pn-filter-pill {
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1px solid var(--cn-border);
+  background: transparent;
+  color: var(--cn-muted-fg);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pn-filter-pill:hover {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+}
+
+.pn-filter-pill.active {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+  border-color: color-mix(in srgb, var(--cn-fg) 24%, transparent);
+}
+
+/* Clip list */
+.pn-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pn-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--cn-muted-fg);
+}
+
+.pn-empty-icon {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.pn-empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cn-fg);
+  margin-bottom: 6px;
+}
+
+.pn-empty-desc {
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 300px;
+}
+
+/* Clip card */
+.pn-card {
+  border: 1px solid var(--cn-border);
+  border-radius: 9px;
+  background: var(--cn-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pn-card.pinned {
+  border-color: color-mix(in srgb, var(--cn-link) 45%, var(--cn-border));
+}
+
+.pn-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cn-border) 75%, transparent);
+  background: color-mix(in srgb, var(--cn-fg) 2.5%, var(--cn-card));
+}
+
+.pn-card-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.pn-card-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--cn-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pn-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--cn-muted-fg);
+}
+
+.pn-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.pn-icon-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cn-muted-fg);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pn-icon-btn:hover {
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+  border-color: var(--cn-border);
+}
+
+.pn-icon-btn.active {
+  color: var(--cn-link);
+}
+
+.pn-icon-btn.danger-arm {
+  color: var(--cn-danger);
+  border-color: color-mix(in srgb, var(--cn-danger) 45%, transparent);
+}
+
+.pn-card-body {
+  padding: 10px 12px;
+  background: var(--cn-bg);
+}
+
+.pn-card-body.collapsed {
+  max-height: 220px;
+  overflow: hidden;
+  position: relative;
+}
+
+.pn-card-body.collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  background: linear-gradient(to bottom, transparent, var(--cn-bg));
+  pointer-events: none;
+}
+
+.pn-card-editor {
+  width: 100%;
+  min-height: 170px;
+  resize: vertical;
+  border: 1px solid var(--cn-border);
+  border-radius: 6px;
+  padding: 9px 10px;
+  background: var(--cn-bg);
+  color: var(--cn-fg);
+  font-family: var(--cn-font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  outline: none;
+}
+
+.pn-card-editor:focus {
+  border-color: var(--cn-link);
+}
+
+.pn-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--cn-border) 70%, transparent);
+  background: var(--cn-card);
+  flex-wrap: wrap;
+}
+
+.pn-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.pn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--cn-accent);
+  color: var(--cn-fg);
+  font-size: 10.5px;
+}
+
+.pn-tag-rm {
+  border: none;
+  background: transparent;
+  color: var(--cn-muted-fg);
+  cursor: pointer;
+  padding: 0 1px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.pn-tag-rm:hover {
+  color: var(--cn-danger);
+}
+
+.pn-tag-input {
+  width: 96px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  border: 1px dashed var(--cn-border);
+  background: transparent;
+  color: var(--cn-fg);
+  font-size: 10.5px;
+  outline: none;
+}
+
+.pn-tag-input:focus {
+  border-color: var(--cn-link);
+  width: 120px;
+}
+
+/* Slightly more compact Markdown typography inside narrow sidebar */
+.pn-card .cn-md {
+  font-size: 12.5px;
+  line-height: 1.58;
+}
+
+.pn-card .cn-table {
+  font-size: 12px;
+}
+
+.pn-card .cn-table thead th,
+.pn-card .cn-table tbody td {
+  padding: 6px 8px;
+}

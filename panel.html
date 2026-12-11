@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clip Notes</title>
+  <link rel="stylesheet" href="lib/theme.css">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div class="pn-shell">
+    <header class="pn-header">
+      <div class="pn-header-top">
+        <div class="pn-brand">
+          <span class="pn-title" id="pn-title"></span>
+          <span class="pn-count" id="pn-count"></span>
+        </div>
+        <div class="pn-header-actions">
+          <button type="button" class="cn-btn" id="btn-append-mode"></button>
+          <button type="button" class="cn-btn" id="btn-new-clip"></button>
+          <button type="button" class="cn-btn" id="btn-export-all" title=""></button>
+        </div>
+      </div>
+
+      <div class="pn-paste-zone" id="paste-zone" tabindex="0">
+        <span class="pn-paste-icon">✦</span>
+        <span id="paste-zone-label"></span>
+      </div>
+
+      <div class="pn-search-row">
+        <input type="search" id="search-input" class="pn-search" autocomplete="off">
+      </div>
+
+      <div class="pn-filters" id="filter-bar"></div>
+    </header>
+
+    <main class="pn-list" id="clip-list"></main>
+
+    <div id="pn-empty" class="pn-empty hidden">
+      <div class="pn-empty-icon">📋</div>
+      <div class="pn-empty-title" id="pn-empty-title"></div>
+      <div class="pn-empty-desc" id="pn-empty-desc"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="cn-toast" role="status" aria-live="polite">
+    <span class="cn-toast-badge"></span>
+    <span id="toast-text" class="cn-toast-text"></span>
+    <button type="button" id="toast-action" class="cn-chip-btn hidden"></button>
+  </div>
+
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

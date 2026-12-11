@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clip Notes Editor</title>
+  <link rel="stylesheet" href="lib/theme.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <div id="app" class="ed-shell">
+    <header class="ed-toolbar">
+      <div class="ed-toolbar-left">
+        <div class="ed-segmented" role="tablist">
+          <button type="button" class="ed-seg-btn" data-view="preview" id="btn-view-preview"></button>
+          <button type="button" class="ed-seg-btn" data-view="split" id="btn-view-split"></button>
+          <button type="button" class="ed-seg-btn" data-view="source" id="btn-view-source"></button>
+        </div>
+
+        <button type="button" class="cn-btn" id="btn-smart-paste" title=""></button>
+        <button type="button" class="cn-btn" id="btn-outline" title=""></button>
+      </div>
+
+      <div class="ed-toolbar-right">
+        <button type="button" class="cn-btn" id="btn-undo" title="Cmd+Z">↶</button>
+        <button type="button" class="cn-btn" id="btn-redo" title="Cmd+Shift+Z">↷</button>
+        <button type="button" class="cn-btn" id="btn-format-tables"></button>
+        <button type="button" class="cn-btn" id="btn-copy-all"></button>
+        <button type="button" class="cn-btn" id="btn-export-md"></button>
+      </div>
+    </header>
+
+    <div id="format-bar" class="ed-format-bar hidden">
+      <button type="button" class="ed-fmt-btn" data-fmt="h2">H2</button>
+      <button type="button" class="ed-fmt-btn" data-fmt="h3">H3</button>
+      <button type="button" class="ed-fmt-btn" data-fmt="bold"><strong>B</strong></button>
+      <button type="button" class="ed-fmt-btn" data-fmt="code"><code>&lt;/&gt;</code></button>
+      <button type="button" class="ed-fmt-btn" data-fmt="codeblock">```</button>
+      <button type="button" class="ed-fmt-btn" data-fmt="table">⊞</button>
+      <button type="button" class="ed-fmt-btn" data-fmt="task">☑</button>
+      <button type="button" class="ed-fmt-btn" data-fmt="hr">—</button>
+    </div>
+
+    <div class="ed-workspace" id="workspace">
+      <aside id="outline-drawer" class="ed-outline hidden"></aside>
+
+      <section id="source-pane" class="ed-source-pane hidden">
+        <textarea id="source-editor" class="ed-textarea" spellcheck="false" autocomplete="off"></textarea>
+      </section>
+
+      <section id="preview-pane" class="ed-preview-pane">
+        <div id="preview-empty" class="ed-empty hidden">
+          <div class="ed-empty-card">
+            <div class="ed-empty-icon">📋</div>
+            <h2 id="empty-title"></h2>
+            <p id="empty-desc"></p>
+            <ul class="ed-empty-hints">
+              <li id="empty-hint-1"></li>
+              <li id="empty-hint-2"></li>
+              <li id="empty-hint-3"></li>
+            </ul>
+          </div>
+        </div>
+        <article id="preview-content" class="cn-md ed-preview-body"></article>
+        <div id="preview-paste-footer" class="ed-paste-footer hidden">
+          <span id="preview-paste-hint"></span>
+        </div>
+      </section>
+    </div>
+
+    <footer class="ed-statusbar">
+      <div class="ed-status-left">
+        <span id="status-readonly" class="ed-pill hidden"></span>
+        <span id="status-lines"></span>
+        <span class="ed-dot">·</span>
+        <span id="status-chars"></span>
+        <span class="ed-dot">·</span>
+        <span id="status-tables"></span>
+      </div>
+      <div class="ed-status-right">
+        <span id="status-paste-mode"></span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="cn-toast" role="status" aria-live="polite">
+    <span class="cn-toast-badge"></span>
+    <span id="toast-text" class="cn-toast-text"></span>
+    <button type="button" id="toast-action" class="cn-chip-btn hidden"></button>
+  </div>
+
+  <script type="module" src="editor.js"></script>
+</body>
+</html>
