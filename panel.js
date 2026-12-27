@@ -7,10 +7,13 @@ import {
   buildAppendSeparator,
   getMarkdownStats
 } from './lib/md-utils.js'
+import { createClipStore, createOrcaHostStorageAdapter } from './lib/clip-store.js'
 
-const STORAGE_KEY = 'clip_notes_v1'
-const LOCAL_FALLBACK_KEY = 'orca_clip_notes_v1'
-const S = createStrings()
+let S = createStrings()
+let store = null
+
+const EDIT_SAVE_DEBOUNCE_MS = 400
+const pendingEditTimers = new Map() // clipId -> timerId
 
 const state = {
   clips: [],
@@ -57,7 +60,7 @@ function initStaticLabels() {
   document.getElementById('pn-empty-desc').textContent = S.panelEmptyDesc
 }
 
-function showToast(message, actionLabel = null, onAction = null, durationMs = 3400) {
+function showToast(message, actionLabel = null, onAction = null, durationMs = 3600) {
   if (toastTimer) clearTimeout(toastTimer)
   elToastText.textContent = message
   if (actionLabel && onAction) {
@@ -83,21 +86,44 @@ function hideToast() {
   }
 }
 
-async function copyToClipboard(text) {
+function execCommandCopy(text) {
+  const prevActive = document.activeElement
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.left = '-9999px'
+  ta.style.top = '0'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.focus({ preventScroll: true })
+  ta.select()
+  let ok = false
   try {
-    await navigator.clipboard.writeText(text)
-    return true
+    ok = document.execCommand('copy')
   } catch {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(ta)
-    return ok
+    ok = false
   }
+  document.body.removeChild(ta)
+  if (prevActive && typeof prevActive.focus === 'function') {
+    prevActive.focus({ preventScroll: true })
+  }
+  return ok
+}
+
+async function copyToClipboard(text) {
+  if (typeof location !== 'undefined' && location.protocol === 'orca-plugin-frame:') {
+    if (execCommandCopy(text)) return true
+  }
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  return execCommandCopy(text)
 }
 
 function uid() {
@@ -110,50 +136,91 @@ function formatTime(ts) {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-async function loadClips() {
-  try {
-    if (window.orca && window.orca.host && window.orca.host.has('storage.get')) {
-      const res = await window.orca.host.call('storage.get', { key: STORAGE_KEY })
-      if (res && Array.isArray(res.value)) {
-        state.clips = res.value
-        return
-      }
-    }
-  } catch {
-    // Fall back to localStorage
+function ensureStore() {
+  if (!store) {
+    store = createClipStore({
+      hostStorage: createOrcaHostStorageAdapter(),
+      localFallback: typeof localStorage !== 'undefined' ? localStorage : null
+    })
   }
-  try {
-    const raw = localStorage.getItem(LOCAL_FALLBACK_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) state.clips = parsed
-    }
-  } catch {
-    state.clips = []
+  return store
+}
+
+async function persistClip(clip) {
+  const res = await ensureStore().saveClip(clip, state.clips)
+  if (!res.ok) {
+    showToast(S.storageError, null, null, 4500)
+  }
+  return res.ok
+}
+
+async function persistIndexOnly() {
+  const res = await ensureStore().saveIndexOnly(state.clips)
+  if (!res.ok) {
+    showToast(S.storageError, null, null, 4500)
+  }
+  return res.ok
+}
+
+async function persistDelete(id) {
+  const res = await ensureStore().deleteClip(id, state.clips)
+  if (!res.ok) {
+    showToast(S.storageError, null, null, 4500)
+  }
+  return res.ok
+}
+
+function scheduleDebouncedClipSave(clip) {
+  const existing = pendingEditTimers.get(clip.id)
+  if (existing) clearTimeout(existing)
+  const timer = setTimeout(() => {
+    pendingEditTimers.delete(clip.id)
+    void persistClip(clip)
+  }, EDIT_SAVE_DEBOUNCE_MS)
+  pendingEditTimers.set(clip.id, timer)
+}
+
+async function flushDebouncedClipSave(clipId) {
+  const existing = pendingEditTimers.get(clipId)
+  if (existing) {
+    clearTimeout(existing)
+    pendingEditTimers.delete(clipId)
+    const clip = state.clips.find((c) => c.id === clipId)
+    if (clip) await persistClip(clip)
   }
 }
 
-async function saveClips() {
-  try {
-    localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(state.clips))
-  } catch {
-    // Ignore quota error
+function flushAllDebouncedSaves() {
+  for (const [clipId, timer] of pendingEditTimers.entries()) {
+    clearTimeout(timer)
+    pendingEditTimers.delete(clipId)
+    const clip = state.clips.find((c) => c.id === clipId)
+    if (clip) void persistClip(clip)
   }
-  try {
-    if (window.orca && window.orca.host && window.orca.host.has('storage.set')) {
-      await window.orca.host.call('storage.set', { key: STORAGE_KEY, value: state.clips })
-    }
-  } catch {
-    // Ignore if capability missing
+}
+
+async function loadClips() {
+  const res = await ensureStore().load()
+  state.clips = res.clips || []
+  if (res.error) {
+    showToast(S.storageError, null, null, 4500)
   }
 }
 
 async function loadSettings() {
-  if (!window.orca || !window.orca.host || !window.orca.host.has('settings.get')) return
   try {
-    const res = await window.orca.host.call('settings.get', {})
-    if (res && res.settings) {
-      state.settings = { ...state.settings, ...res.settings }
+    if (window.orca && window.orca.settings && typeof window.orca.settings.get === 'function') {
+      const all = await window.orca.settings.get()
+      if (all && typeof all === 'object') {
+        state.settings = { ...state.settings, ...all }
+        return
+      }
+    }
+    if (window.orca && window.orca.host && window.orca.host.has('settings.get')) {
+      const res = await window.orca.host.call('settings.get', {})
+      if (res && res.settings) {
+        state.settings = { ...state.settings, ...res.settings }
+      }
     }
   } catch {
     // Use defaults
@@ -278,7 +345,7 @@ function render() {
     btnPin.title = clip.pinned ? S.unpin : S.pin
     btnPin.addEventListener('click', async () => {
       clip.pinned = !clip.pinned
-      await saveClips()
+      await persistIndexOnly()
       render()
     })
 
@@ -299,8 +366,11 @@ function render() {
     btnEdit.addEventListener('click', async () => {
       if (isEditing) {
         state.editingId = null
-        await saveClips()
+        await flushDebouncedClipSave(clip.id)
       } else {
+        if (state.editingId) {
+          await flushDebouncedClipSave(state.editingId)
+        }
         state.editingId = clip.id
         state.expandedIds.add(clip.id)
       }
@@ -325,11 +395,29 @@ function render() {
         }, 3000)
         return
       }
+      const deletedSnapshot = { ...clip, tags: [...(clip.tags || [])] }
+      const pendingTimer = pendingEditTimers.get(clip.id)
+      if (pendingTimer) {
+        clearTimeout(pendingTimer)
+        pendingEditTimers.delete(clip.id)
+      }
       state.clips = state.clips.filter((c) => c.id !== clip.id)
       state.armedDeleteId = null
       if (state.editingId === clip.id) state.editingId = null
-      await saveClips()
+      await persistDelete(clip.id)
       render()
+
+      showToast(
+        S.clipDeleted,
+        S.undoAction,
+        async () => {
+          state.clips.unshift(deletedSnapshot)
+          state.expandedIds.add(deletedSnapshot.id)
+          await persistClip(deletedSnapshot)
+          render()
+        },
+        5000
+      )
     })
 
     actions.append(btnPin, btnCopy, btnEdit, btnDel)
@@ -349,10 +437,14 @@ function render() {
         clip.markdown = ta.value
         clip.title = deriveTitleFromMarkdown(ta.value, S.untitledClip)
         clip.updatedAt = Date.now()
-        saveClips()
+        titleEl.textContent = clip.title
+        scheduleDebouncedClipSave(clip)
+      })
+      ta.addEventListener('blur', () => {
+        void flushDebouncedClipSave(clip.id)
       })
       ta.addEventListener('paste', (e) => {
-        handleTextareaSmartPaste(e, ta, clip)
+        handleTextareaSmartPaste(e, ta, clip, titleEl)
       })
       body.appendChild(ta)
       requestAnimationFrame(() => ta.focus())
@@ -383,7 +475,7 @@ function render() {
       rm.textContent = '×'
       rm.addEventListener('click', async () => {
         clip.tags = (clip.tags || []).filter((t) => t !== tag)
-        await saveClips()
+        await persistIndexOnly()
         render()
       })
       pill.appendChild(rm)
@@ -395,13 +487,14 @@ function render() {
     tagInput.className = 'pn-tag-input'
     tagInput.placeholder = S.addTagPlaceholder
     tagInput.addEventListener('keydown', async (e) => {
+      if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Enter') {
         e.preventDefault()
         const raw = tagInput.value.trim().replace(/^#/, '').replace(/\s+/g, '-')
         if (!raw) return
         clip.tags = Array.from(new Set([...(clip.tags || []), raw]))
         tagInput.value = ''
-        await saveClips()
+        await persistIndexOnly()
         render()
       }
     })
@@ -491,39 +584,49 @@ function wirePreviewInteractions(container, clip, rendered) {
     lines[lineIdx] = lines[lineIdx].replace(/^(\s*(?:[-*+]|\d+\.)\s+)\[[ xX]\]/, `$1[${box.checked ? 'x' : ' '}]`)
     clip.markdown = lines.join('\n')
     clip.updatedAt = Date.now()
-    await saveClips()
+    await persistClip(clip)
     render()
   })
 }
 
-function handleTextareaSmartPaste(event, ta, clip) {
+let shiftHeldOnPaste = false
+
+function handleTextareaSmartPaste(event, ta, clip, titleEl) {
   const dt = event.clipboardData
   if (!dt) return
   const html = dt.getData('text/html') || ''
   const plain = dt.getData('text/plain') || ''
   if (!html && !plain) return
 
+  const forcePlain = shiftHeldOnPaste
+  shiftHeldOnPaste = false
+
   event.preventDefault()
-  const converted = convertClipboardToMarkdown({
-    html,
-    plain,
-    options: {
-      recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
-      convertTsvToTable: state.settings.convertTsvToTable,
-      stripChatChrome: state.settings.stripChatChrome
-    }
-  })
+  let inserted = plain
+  if (!forcePlain) {
+    const converted = convertClipboardToMarkdown({
+      html,
+      plain,
+      options: {
+        recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
+        convertTsvToTable: state.settings.convertTsvToTable,
+        stripChatChrome: state.settings.stripChatChrome
+      }
+    })
+    inserted = converted.markdown
+  }
 
   const start = ta.selectionStart
   const end = ta.selectionEnd
   const before = ta.value
-  const next = before.slice(0, start) + converted.markdown + before.slice(end)
+  const next = before.slice(0, start) + inserted + before.slice(end)
   ta.value = next
-  ta.setSelectionRange(start + converted.markdown.length, start + converted.markdown.length)
+  ta.setSelectionRange(start + inserted.length, start + inserted.length)
   clip.markdown = next
   clip.title = deriveTitleFromMarkdown(next, S.untitledClip)
   clip.updatedAt = Date.now()
-  saveClips()
+  if (titleEl) titleEl.textContent = clip.title
+  scheduleDebouncedClipSave(clip)
 }
 
 async function handleGlobalPaste(event) {
@@ -537,20 +640,30 @@ async function handleGlobalPaste(event) {
   const plain = dt.getData('text/plain') || ''
   if (!html && !plain) return
 
+  const forcePlain = shiftHeldOnPaste
+  shiftHeldOnPaste = false
+
   event.preventDefault()
 
-  const converted = convertClipboardToMarkdown({
-    html,
-    plain,
-    options: {
-      recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
-      convertTsvToTable: state.settings.convertTsvToTable,
-      stripChatChrome: state.settings.stripChatChrome
-    }
-  })
+  let md = plain
+  let kind = 'plain'
+  let stats = { tables: 0, headings: 0, codeBlocks: 0, inlineCode: 0, lists: 0 }
+  if (!forcePlain) {
+    const converted = convertClipboardToMarkdown({
+      html,
+      plain,
+      options: {
+        recoverHeaderlessTables: state.settings.recoverHeaderlessTables,
+        convertTsvToTable: state.settings.convertTsvToTable,
+        stripChatChrome: state.settings.stripChatChrome
+      }
+    })
+    md = converted.markdown
+    kind = converted.kind
+    stats = converted.stats
+  }
 
   const now = Date.now()
-  const md = converted.markdown
   if (!md.trim()) return
 
   if (state.appendMode && state.clips.length > 0) {
@@ -560,16 +673,16 @@ async function handleGlobalPaste(event) {
     target.markdown = prevMd.trim() ? prevMd.trimEnd() + sep + md : md
     target.updatedAt = now
     state.expandedIds.add(target.id)
-    await saveClips()
+    await persistClip(target)
     render()
 
     showToast(
       S.pasteAppended,
-      converted.kind === 'html' && plain && md !== plain ? S.switchToPlain : null,
+      !forcePlain && (kind === 'html' || kind === 'tsv') && plain && md !== plain ? S.switchToPlain : null,
       async () => {
         target.markdown = prevMd.trim() ? prevMd.trimEnd() + sep + plain : plain
         target.updatedAt = Date.now()
-        await saveClips()
+        await persistClip(target)
         render()
       }
     )
@@ -587,17 +700,17 @@ async function handleGlobalPaste(event) {
   }
   state.clips.unshift(clip)
   state.expandedIds.add(clip.id)
-  await saveClips()
+  await persistClip(clip)
   render()
 
   showToast(
-    `${S.clipSaved}${converted.stats.tables ? ` (${S.statTables(converted.stats.tables)})` : ''}`,
-    converted.kind === 'html' && plain && md !== plain ? S.switchToPlain : null,
+    `${S.clipSaved}${stats.tables ? ` (${S.statTables(stats.tables)})` : ''}`,
+    !forcePlain && (kind === 'html' || kind === 'tsv') && plain && md !== plain ? S.switchToPlain : null,
     async () => {
       clip.markdown = plain
       clip.title = deriveTitleFromMarkdown(plain, S.untitledClip)
       clip.updatedAt = Date.now()
-      await saveClips()
+      await persistClip(clip)
       render()
     }
   )
@@ -614,7 +727,7 @@ async function exportMarkdown(text, filename) {
       })
       return
     } catch {
-      // Fall through to copy
+      return
     }
   }
   if (await copyToClipboard(text)) {
@@ -642,7 +755,7 @@ function wireEvents() {
     state.clips.unshift(clip)
     state.editingId = clip.id
     state.expandedIds.add(clip.id)
-    await saveClips()
+    await persistClip(clip)
     render()
   })
 
@@ -663,13 +776,32 @@ function wireEvents() {
     render()
   })
 
+  window.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return
+    const mod = e.metaKey || e.ctrlKey
+    if (mod && e.key.toLowerCase() === 'v') {
+      shiftHeldOnPaste = e.shiftKey
+    }
+  })
+
   window.addEventListener('paste', handleGlobalPaste)
+  window.addEventListener('pagehide', flushAllDebouncedSaves)
 }
 
 async function boot() {
   initStaticLabels()
   wireEvents()
+  // Waiting on host settings/storage ensures Orca's hello message (with orca.locale) has arrived
   await loadSettings()
+  S = createStrings()
+  initStaticLabels()
+
+  if (window.orca && window.orca.settings && typeof window.orca.settings.onDidChange === 'function') {
+    window.orca.settings.onDidChange(() => {
+      void loadSettings()
+    })
+  }
+
   await loadClips()
   render()
 }

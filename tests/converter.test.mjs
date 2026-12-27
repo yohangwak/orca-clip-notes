@@ -7,8 +7,11 @@ import {
   extractOutline,
   extractSectionMarkdown,
   tableToCsv,
-  deriveTitleFromMarkdown
+  deriveTitleFromMarkdown,
+  mergeMarkdownDocuments
 } from '../lib/md-utils.js'
+import { createClipStore, INDEX_KEY, LEGACY_STORAGE_KEY, LOCAL_FALLBACK_KEY } from '../lib/clip-store.js'
+import { createStrings } from '../lib/i18n.js'
 
 test('converts Orca Chat UI heading + table + inline code badges cleanly (even >100KB bloated HTML)', () => {
   const hugeStyle =
@@ -168,4 +171,130 @@ test('table formatter, outline, section extraction, and CSV export work cleanly'
   assert.equal(csv, 'Key,Note\nfoo,"a, b"')
 
   assert.equal(deriveTitleFromMarkdown(md), 'Top')
+})
+
+test('renders <details> blocks safely with nested table indexes preserved', () => {
+  const html =
+    `<details><summary>Inspect <code>config</code></summary>` +
+    `<table><thead><tr><th>Key</th><th>Val</th></tr></thead><tbody><tr><td>a</td><td>1</td></tr></tbody></table>` +
+    `</details>`
+  const md = htmlToMarkdown(html).markdown
+  assert.ok(md.includes('<details>'))
+  assert.ok(md.includes('<summary>Inspect `config`</summary>'))
+
+  const rendered = renderMarkdown(md)
+  assert.ok(rendered.html.includes('<details class="cn-details">'))
+  assert.ok(rendered.html.includes('<summary class="cn-summary">Inspect <code class="cn-inline-code">config</code></summary>'))
+  assert.equal(rendered.tables.length, 1)
+  assert.ok(rendered.html.includes('data-table-idx="0"'))
+
+  // XSS inside <summary> stays escaped
+  const xss = renderMarkdown('<details>\n<summary><img src=x onerror=alert(1)></summary>\nBody\n</details>')
+  assert.ok(!xss.html.includes('<img src=x'))
+  assert.ok(xss.html.includes('&lt;img'))
+})
+
+test('3-way document merge preserves disjoint edits and concurrent appends cleanly', () => {
+  const base = '# Title\n\nIntro line\n\n## Section\nBody'
+  const outside = '# Updated Title\n\nIntro line\n\n## Section\nBody'
+  const mine = '# Title\n\nIntro line\n\n## Section\nBody\n\n---\n\nAppended clip'
+  const merged = mergeMarkdownDocuments(base, outside, mine)
+  assert.equal(merged, '# Updated Title\n\nIntro line\n\n## Section\nBody\n\n---\n\nAppended clip')
+
+  // Concurrent end appends keep both
+  const bothAppended = mergeMarkdownDocuments('Base', 'Base\nOutside', 'Base\nMine')
+  assert.equal(bothAppended, 'Base\nOutside\nMine')
+
+  // Overlapping conflict on same region lets outside win cleanly
+  const conflict = mergeMarkdownDocuments('Hello world', 'Hello Orca', 'Hello Clip')
+  assert.equal(conflict, 'Hello Orca')
+})
+
+test('sharded clip store stays under Orca 64 KiB IPC limit, chunks huge clips, and migrates legacy v1', async () => {
+  const kv = new Map()
+  const localKv = new Map()
+  const IPC_MAX_BYTES = 64 * 1024
+
+  const hostStorage = {
+    async get(key) {
+      return kv.has(key) ? JSON.parse(kv.get(key)) : null
+    },
+    async set(key, value) {
+      const payloadBytes = Buffer.byteLength(JSON.stringify({ key, value }), 'utf8')
+      assert.ok(payloadBytes <= IPC_MAX_BYTES, `storage.set("${key}") exceeded 64 KiB (${payloadBytes} B)`)
+      kv.set(key, JSON.stringify(value))
+    },
+    async delete(key) {
+      kv.delete(key)
+    }
+  }
+  const localFallback = {
+    getItem: (k) => (localKv.has(k) ? localKv.get(k) : null),
+    setItem: (k, v) => localKv.set(k, String(v))
+  }
+
+  // Seed legacy v1 + a newer unsynced clip in localStorage (simulating past 64KB silent failure)
+  kv.set(
+    LEGACY_STORAGE_KEY,
+    JSON.stringify([{ id: 'old1', title: 'Old', markdown: 'Legacy body', tags: ['v1'], pinned: false, createdAt: 1, updatedAt: 1 }])
+  )
+  localKv.set(
+    LOCAL_FALLBACK_KEY,
+    JSON.stringify([
+      { id: 'old1', title: 'Old', markdown: 'Legacy body', tags: ['v1'], pinned: false, createdAt: 1, updatedAt: 1 },
+      { id: 'lost2', title: 'Recovered', markdown: 'Recovered from localStorage', tags: [], pinned: true, createdAt: 2, updatedAt: 2 }
+    ])
+  )
+
+  const store = createClipStore({ hostStorage, localFallback })
+  const loaded = await store.load()
+  assert.equal(loaded.migrated, true)
+  assert.equal(loaded.clips.length, 2)
+  assert.equal(kv.has(LEGACY_STORAGE_KEY), false)
+  assert.equal(kv.has(INDEX_KEY), true)
+
+  // Save a >110 KB single Korean/UTF-8 clip (must split into multiple <64 KiB chunks cleanly)
+  const hugeMd = '# 대용량 표\n\n' + '| 항목 | 설명 | 비고 |\n| --- | --- | --- |\n' + '| `키` | 한글 설명 텍스트입니다 | 값 |\n'.repeat(2400)
+  assert.ok(Buffer.byteLength(hugeMd, 'utf8') > 100 * 1024)
+  const hugeClip = { id: 'huge1', title: '대용량 표', markdown: hugeMd, tags: ['big'], pinned: false, createdAt: 3, updatedAt: 3 }
+  const all = [hugeClip, ...loaded.clips]
+  const saveRes = await store.saveClip(hugeClip, all)
+  assert.equal(saveRes.ok, true)
+
+  // Reload in a fresh store instance and verify byte-exact round-trip
+  const store2 = createClipStore({ hostStorage, localFallback })
+  const reloaded = await store2.load()
+  assert.equal(reloaded.error, null)
+  assert.equal(reloaded.clips.length, 3)
+  assert.equal(reloaded.clips.find((c) => c.id === 'huge1').markdown, hugeMd)
+
+  // Delete huge clip and verify all chunk keys are cleaned up
+  const remaining = reloaded.clips.filter((c) => c.id !== 'huge1')
+  const delRes = await store2.deleteClip('huge1', remaining)
+  assert.equal(delRes.ok, true)
+  for (const k of kv.keys()) {
+    assert.ok(!k.startsWith('clip_body_huge1'), `stale chunk key left behind: ${k}`)
+  }
+
+  // Verify errors are surfaced, never silently swallowed
+  const failingStore = createClipStore({
+    hostStorage: {
+      async get() { return null },
+      async set() { throw new Error('quota_exceeded') },
+      async delete() {}
+    }
+  })
+  const failRes = await failingStore.saveClip(hugeClip, [hugeClip])
+  assert.equal(failRes.ok, false)
+  assert.ok(failRes.error)
+})
+
+test('i18n uses Cmd on macOS and Ctrl on Windows/Linux', () => {
+  const macEn = createStrings('en', true)
+  const winEn = createStrings('en', false)
+  const winKo = createStrings('ko', false)
+  assert.equal(macEn.modKey, 'Cmd')
+  assert.equal(winEn.modKey, 'Ctrl')
+  assert.ok(winEn.editorEmptyHint1.startsWith('Ctrl+V'))
+  assert.ok(winKo.editorEmptyTitle.includes('Ctrl+V'))
 })

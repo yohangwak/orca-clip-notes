@@ -4,13 +4,37 @@
   "execution": "sandboxed-ui",
   "id": "clip-notes",
   "name": "Clip Notes",
-  "version": "0.1.1",
-  "description": "Smart Markdown note editor and sidebar scrapbook for Orca. Drag-copy any part of an Orca chat message (tables, headings, inline code badges, code blocks, lists, callouts, math) and paste directly into clean GFM Markdown without the 64KB HTML cutoff.",
+  "version": "1.0.0",
+  "description": "Chat clipper & Markdown scrapbook for Orca. Drag-copy any snippet from Orca Chat or the web (tables, partial rows, headings, inline code, code blocks, lists, math, TSV) into clean GFM Markdown—with 1-click table MD/CSV copy, section copy, tags, and a companion Markdown editor. 100% local, sandboxed-ui.",
   "author": {
-    "name": "Yohan Gwak"
+    "name": "Yohan Gwak",
+    "url": "https://github.com/yohangwak"
   },
+  "repository": "https://github.com/yohangwak/orca-clip-notes",
+  "homepage": "https://github.com/yohangwak/orca-clip-notes",
   "license": "MIT",
   "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Clip Notes for Orca showing a drag-selected chat table pasted cleanly into a GFM Markdown card with Copy MD, Copy CSV, and tags"
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-1-sidebar-clipper.png",
+      "alt": "Orca Chat beside the Clip Notes sidebar panel converting a selected comparison table into a pinned Markdown card with Copy MD, Copy CSV, and tag filters",
+      "caption": "Drag-copy any chat snippet and paste into clean GFM cards with 1-click Copy MD / CSV"
+    },
+    {
+      "path": "images/screenshot-2-split-editor.png",
+      "alt": "Clip Notes companion custom Markdown editor in Split view with Outline drawer, callouts, aligned tables, checklists, and collapsible details blocks",
+      "caption": "Companion .clip.md / .md editor with Outline, Split view, table alignment, and interactive checklists"
+    },
+    {
+      "path": "images/screenshot-3-light-mode.png",
+      "alt": "Clip Notes editor and sidebar scrapbook rendered side by side in Orca Light mode using native Orca theme tokens",
+      "caption": "Native Orca Light and Dark themes with live --orca-* design tokens"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.291"
   },
@@ -91,7 +115,6 @@
   },
   "capabilities": [
     { "kind": "storage:own" },
-    { "kind": "settings:own" },
-    { "kind": "notifications:show" }
+    { "kind": "settings:own" }
   ]
 }

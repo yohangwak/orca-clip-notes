@@ -474,6 +474,40 @@ select {
   border: 1px solid var(--cn-border);
 }
 
+/* Collapsible <details> blocks */
+.cn-details {
+  margin: 12px 0;
+  border: 1px solid var(--cn-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cn-card) 50%, var(--cn-bg));
+  overflow: hidden;
+}
+
+.cn-summary {
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  background: color-mix(in srgb, var(--cn-fg) 3%, transparent);
+}
+
+.cn-details[open] > .cn-summary {
+  border-bottom: 1px solid color-mix(in srgb, var(--cn-border) 75%, transparent);
+}
+
+.cn-details-body {
+  padding: 10px 12px;
+}
+
+.cn-details-body > :first-child {
+  margin-top: 0;
+}
+
+.cn-details-body > :last-child {
+  margin-bottom: 0;
+}
+
 /* Scrollbar polish */
 ::-webkit-scrollbar {
   width: 8px;

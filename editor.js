@@ -6,10 +6,11 @@ import {
   extractOutline,
   extractSectionMarkdown,
   getMarkdownStats,
-  buildAppendSeparator
+  buildAppendSeparator,
+  mergeMarkdownDocuments
 } from './lib/md-utils.js'
 
-const S = createStrings()
+let S = createStrings()
 
 const state = {
   text: '',
@@ -27,9 +28,13 @@ const state = {
   rendered: { html: '', tables: [], codeBlocks: [] },
   undoStack: [],
   redoStack: [],
-  lastPasteRevert: null, // { beforeText, plainText, start, end }
   session: null
 }
+
+// Typing undo debounce state (flushed before any undo/redo/command to prevent race)
+let typingTimer = null
+let preTypingSnapshot = null
+let lastSavedViewJson = ''
 
 // DOM refs
 const elWorkspace = document.getElementById('workspace')
@@ -72,8 +77,8 @@ function initStaticLabels() {
   btnFormatTables.textContent = S.formatTables
   btnCopyAll.textContent = S.copyMd
   btnExportMd.textContent = S.exportMd
-  btnUndo.title = `${S.undo} (Cmd+Z)`
-  btnRedo.title = `${S.redo} (Cmd+Shift+Z)`
+  btnUndo.title = `${S.undo} (${S.modKey}+Z)`
+  btnRedo.title = `${S.redo} (${S.modKey}+Shift+Z)`
   elStatusReadOnly.textContent = S.readOnly
 
   document.getElementById('empty-title').textContent = S.editorEmptyTitle
@@ -110,21 +115,66 @@ function hideToast() {
   }
 }
 
-async function copyToClipboard(text) {
+function execCommandCopy(text) {
+  const prevActive = document.activeElement
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.left = '-9999px'
+  ta.style.top = '0'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.focus({ preventScroll: true })
+  ta.select()
+  let ok = false
   try {
-    await navigator.clipboard.writeText(text)
-    return true
+    ok = document.execCommand('copy')
   } catch {
-    // Fallback textarea copy inside frame
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(ta)
-    return ok
+    ok = false
+  }
+  document.body.removeChild(ta)
+  if (prevActive && typeof prevActive.focus === 'function') {
+    prevActive.focus({ preventScroll: true })
+  }
+  return ok
+}
+
+async function copyToClipboard(text) {
+  // Orca isolated frames deny navigator.clipboard permissions by policy; try synchronous execCommand first
+  // while user activation is active, and fall back to Clipboard API elsewhere.
+  if (typeof location !== 'undefined' && location.protocol === 'orca-plugin-frame:') {
+    if (execCommandCopy(text)) return true
+  }
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  return execCommandCopy(text)
+}
+
+function persistViewState() {
+  if (!window.orca || !window.orca.document || typeof window.orca.document.setViewState !== 'function') {
+    return
+  }
+  const viewObj = {
+    view: state.view,
+    showOutline: state.showOutline,
+    smartPaste: state.smartPaste,
+    previewScrollTop: Math.round(elPreviewPane.scrollTop || 0),
+    sourceScrollTop: Math.round(elSourceEditor.scrollTop || 0)
+  }
+  const serialized = JSON.stringify(viewObj)
+  if (serialized === lastSavedViewJson) return
+  lastSavedViewJson = serialized
+  try {
+    window.orca.document.setViewState(viewObj)
+  } catch {
+    // Ignore view state errors on older Orca builds
   }
 }
 
@@ -138,8 +188,20 @@ function pushUndoSnapshot(prevText) {
   updateUndoButtons()
 }
 
+function flushPendingTypingUndo() {
+  if (typingTimer) {
+    clearTimeout(typingTimer)
+    typingTimer = null
+  }
+  if (preTypingSnapshot !== null && preTypingSnapshot !== state.text) {
+    pushUndoSnapshot(preTypingSnapshot)
+  }
+  preTypingSnapshot = null
+}
+
 function updateUndoButtons() {
-  btnUndo.disabled = state.readOnly || state.undoStack.length === 0
+  const hasPendingTyping = preTypingSnapshot !== null && preTypingSnapshot !== state.text
+  btnUndo.disabled = state.readOnly || (state.undoStack.length === 0 && !hasPendingTyping)
   btnRedo.disabled = state.readOnly || state.redoStack.length === 0
 }
 
@@ -147,6 +209,7 @@ function applyTextChange(nextText, { recordUndo = true, syncSource = true, notif
   if (state.readOnly && notifyHost) return
   if (nextText === state.text) return
   if (recordUndo) {
+    flushPendingTypingUndo()
     pushUndoSnapshot(state.text)
   }
   state.text = nextText
@@ -170,7 +233,9 @@ function applyTextChange(nextText, { recordUndo = true, syncSource = true, notif
 }
 
 function undo() {
-  if (state.readOnly || state.undoStack.length === 0) return
+  if (state.readOnly) return
+  flushPendingTypingUndo()
+  if (state.undoStack.length === 0) return
   const prev = state.undoStack.pop()
   state.redoStack.push(state.text)
   applyTextChange(prev, { recordUndo: false })
@@ -178,28 +243,32 @@ function undo() {
 }
 
 function redo() {
-  if (state.readOnly || state.redoStack.length === 0) return
+  if (state.readOnly) return
+  flushPendingTypingUndo()
+  if (state.redoStack.length === 0) return
   const next = state.redoStack.pop()
   state.undoStack.push(state.text)
   applyTextChange(next, { recordUndo: false })
   updateUndoButtons()
 }
 
-function setView(mode) {
-  state.view = mode
-  btnViewPreview.classList.toggle('active', mode === 'preview')
-  btnViewSplit.classList.toggle('active', mode === 'split')
-  btnViewSource.classList.toggle('active', mode === 'source')
+function setView(mode, { persist = true } = {}) {
+  const valid = mode === 'preview' || mode === 'split' || mode === 'source' ? mode : 'preview'
+  state.view = valid
+  btnViewPreview.classList.toggle('active', valid === 'preview')
+  btnViewSplit.classList.toggle('active', valid === 'split')
+  btnViewSource.classList.toggle('active', valid === 'source')
 
-  elWorkspace.classList.toggle('mode-split', mode === 'split')
-  elSourcePane.classList.toggle('hidden', mode === 'preview')
-  elPreviewPane.classList.toggle('hidden', mode === 'source')
-  elFormatBar.classList.toggle('hidden', mode === 'preview' || state.readOnly)
+  elWorkspace.classList.toggle('mode-split', valid === 'split')
+  elSourcePane.classList.toggle('hidden', valid === 'preview')
+  elPreviewPane.classList.toggle('hidden', valid === 'source')
+  elFormatBar.classList.toggle('hidden', valid === 'preview' || state.readOnly)
 
-  if (mode !== 'preview') {
+  if (valid !== 'preview') {
     elSourceEditor.value = state.text
   }
   renderAll()
+  if (persist) persistViewState()
 }
 
 function updateSmartPasteUI() {
@@ -442,11 +511,13 @@ function wireEvents() {
   btnSmartPaste.addEventListener('click', () => {
     state.smartPaste = !state.smartPaste
     updateSmartPasteUI()
+    persistViewState()
   })
 
   btnOutline.addEventListener('click', () => {
     state.showOutline = !state.showOutline
     renderOutline()
+    persistViewState()
   })
 
   btnUndo.addEventListener('click', undo)
@@ -474,13 +545,14 @@ function wireEvents() {
           mimeType: 'text/markdown',
           data: bytes.buffer
         })
+        return
       } catch {
         // Ignore cancel or unsupported surface
+        return
       }
-    } else {
-      await copyToClipboard(state.text)
-      showToast(S.copied)
     }
+    await copyToClipboard(state.text)
+    showToast(S.copied)
   })
 
   elFormatBar.addEventListener('click', (e) => {
@@ -488,9 +560,7 @@ function wireEvents() {
     if (btn) insertFormatting(btn.dataset.fmt)
   })
 
-  // Source textarea edits
-  let typingTimer = null
-  let preTypingSnapshot = null
+  // Source textarea edits with race-free debounced undo snapshots
   elSourceEditor.addEventListener('input', () => {
     if (preTypingSnapshot === null) {
       preTypingSnapshot = state.text
@@ -499,16 +569,21 @@ function wireEvents() {
     const val = elSourceEditor.value
     applyTextChange(val, { recordUndo: false, syncSource: false })
     typingTimer = setTimeout(() => {
-      if (preTypingSnapshot !== null && preTypingSnapshot !== state.text) {
-        pushUndoSnapshot(preTypingSnapshot)
-      }
-      preTypingSnapshot = null
+      flushPendingTypingUndo()
     }, 600)
   })
 
-  // Track Shift key for Cmd+Shift+V plain paste
+  elSourceEditor.addEventListener('blur', () => {
+    flushPendingTypingUndo()
+  })
+
+  elPreviewPane.addEventListener('scroll', persistViewState, { passive: true })
+  elSourceEditor.addEventListener('scroll', persistViewState, { passive: true })
+
+  // Track Shift key for Cmd/Ctrl+Shift+V plain paste & custom editor shortcuts
   let shiftHeldOnPaste = false
   window.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key.toLowerCase() === 'v') {
       shiftHeldOnPaste = e.shiftKey
@@ -520,7 +595,6 @@ function wireEvents() {
       return
     }
     if (mod && e.key.toLowerCase() === 'z') {
-      // Let native undo work inside textarea ONLY if not overridden; handle custom editor undo globally
       e.preventDefault()
       if (e.shiftKey) redo()
       else undo()
@@ -534,6 +608,7 @@ function wireEvents() {
 
   // Tab indentation in source textarea
   elSourceEditor.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return
     if (e.key === 'Tab') {
       e.preventDefault()
       const start = elSourceEditor.selectionStart
@@ -624,11 +699,19 @@ function flashButtonCopied(btn) {
 }
 
 async function loadSettings() {
-  if (!window.orca || !window.orca.host || !window.orca.host.has('settings.get')) return
   try {
-    const res = await window.orca.host.call('settings.get', {})
-    if (res && res.settings) {
-      state.settings = { ...state.settings, ...res.settings }
+    if (window.orca && window.orca.settings && typeof window.orca.settings.get === 'function') {
+      const all = await window.orca.settings.get()
+      if (all && typeof all === 'object') {
+        state.settings = { ...state.settings, ...all }
+        return
+      }
+    }
+    if (window.orca && window.orca.host && window.orca.host.has('settings.get')) {
+      const res = await window.orca.host.call('settings.get', {})
+      if (res && res.settings) {
+        state.settings = { ...state.settings, ...res.settings }
+      }
     }
   } catch {
     // Use defaults
@@ -638,28 +721,65 @@ async function loadSettings() {
 async function boot() {
   initStaticLabels()
   wireEvents()
-  await loadSettings()
-  updateSmartPasteUI()
-  setView(state.settings.defaultEditorView || 'preview')
 
   if (window.orca && window.orca.document && typeof window.orca.document.session === 'function') {
     const session = await window.orca.document.session({
-      debounceMs: 220
+      debounceMs: 220,
+      merge: (base, outside, mine) => mergeMarkdownDocuments(base, outside, mine)
     })
+    // Re-resolve locale now that Orca's hello envelope (with orca.locale) has definitely arrived
+    S = createStrings()
+    initStaticLabels()
+
+    await loadSettings()
+    if (window.orca.settings && typeof window.orca.settings.onDidChange === 'function') {
+      window.orca.settings.onDidChange(() => {
+        void loadSettings()
+      })
+    }
+
     state.session = session
     state.readOnly = Boolean(session.readOnly)
     state.text = typeof session.value === 'string' ? session.value : ''
     elSourceEditor.value = state.text
-    setView(state.settings.defaultEditorView || 'preview')
+
+    const savedView =
+      typeof window.orca.document.getViewState === 'function'
+        ? window.orca.document.getViewState()
+        : null
+    if (savedView && typeof savedView === 'object') {
+      if (typeof savedView.showOutline === 'boolean') state.showOutline = savedView.showOutline
+      if (typeof savedView.smartPaste === 'boolean') state.smartPaste = savedView.smartPaste
+    }
+    updateSmartPasteUI()
+    setView((savedView && savedView.view) || state.settings.defaultEditorView || 'preview', {
+      persist: false
+    })
+
+    if (savedView && typeof savedView === 'object') {
+      requestAnimationFrame(() => {
+        if (typeof savedView.previewScrollTop === 'number') {
+          elPreviewPane.scrollTop = savedView.previewScrollTop
+        }
+        if (typeof savedView.sourceScrollTop === 'number') {
+          elSourceEditor.scrollTop = savedView.sourceScrollTop
+        }
+      })
+    }
 
     session.onReplace((nextVal) => {
+      flushPendingTypingUndo()
       const nextStr = typeof nextVal === 'string' ? nextVal : ''
       state.text = nextStr
       elSourceEditor.value = nextStr
       renderAll()
     })
   } else {
-    renderAll()
+    await loadSettings()
+    S = createStrings()
+    initStaticLabels()
+    updateSmartPasteUI()
+    setView(state.settings.defaultEditorView || 'preview', { persist: false })
   }
 }
 

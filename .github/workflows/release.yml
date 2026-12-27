@@ -1,0 +1,99 @@
+name: Auto Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'orca-plugin.json'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Validate plugin syntax, tests, and read version
+        id: meta
+        run: |
+          node --check panel.js editor.js lib/clip-store.js lib/html-to-md.js lib/md-render.js lib/md-utils.js lib/i18n.js
+          node --test tests/converter.test.mjs
+          VERSION="$(node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("orca-plugin.json", "utf8"));
+            if (typeof m.version !== "string" || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(m.version)) {
+              console.error("Invalid orca-plugin.json version:", m.version);
+              process.exit(1);
+            }
+            process.stdout.write(m.version);
+          ')"
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "${VERSION}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check if tag already exists
+        id: check
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || \
+             [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag ${TAG} already exists; skipping release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release and tag
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          PREV_TAG="$(git tag --sort=-v:refname | head -n 1 || true)"
+          if [ -n "${PREV_TAG}" ]; then
+            COMMITS="$(git log "${PREV_TAG}..${GITHUB_SHA}" --no-merges --pretty=format:'- %s (%h)')"
+            CHANGELOG="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+          else
+            COMMITS="$(git log "${GITHUB_SHA}" --no-merges --pretty=format:'- %s (%h)')"
+            CHANGELOG=""
+          fi
+          NOTES_FILE="$(mktemp)"
+          {
+            echo "### Changes"
+            echo ""
+            if [ -n "${COMMITS}" ]; then
+              printf '%s\n' "${COMMITS}"
+            else
+              echo "- Release ${TAG}"
+            fi
+            if [ -n "${CHANGELOG}" ]; then
+              echo ""
+              echo "**Full Changelog**: ${CHANGELOG}"
+            fi
+          } > "${NOTES_FILE}"
+          EXTRA_ARGS=()
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "${TAG}" \
+            --target "${GITHUB_SHA}" \
+            --title "Clip Notes ${TAG}" \
+            --notes-file "${NOTES_FILE}" \
+            "${EXTRA_ARGS[@]}"
