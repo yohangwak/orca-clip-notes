@@ -6,7 +6,7 @@
   --cn-card: var(--orca-card, #181a20);
   --cn-card-fg: var(--orca-card-foreground, #e7e9ee);
   --cn-muted: var(--orca-muted, #1f222a);
-  --cn-muted-fg: var(--orca-muted-foreground, #969da9);
+  --cn-muted-fg: color-mix(in srgb, var(--orca-muted-foreground, #969da9) 84%, var(--cn-fg));
   --cn-accent: var(--orca-accent, #252934);
   --cn-accent-fg: var(--orca-accent-foreground, #f2f4f8);
   --cn-primary: var(--orca-primary, #e7e9ee);
@@ -29,8 +29,8 @@
 
 html.light {
   --cn-link: #2563eb;
-  --cn-ok: #059669;
-  --cn-warn: #d97706;
+  --cn-ok: #04704e;
+  --cn-warn: #92400e;
   --cn-danger: #dc2626;
 }
 
@@ -158,6 +158,10 @@ select {
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
+.cn-toast:not(.visible) {
+  visibility: hidden;
+}
+
 .cn-toast.visible {
   opacity: 1;
   transform: translateY(0);
@@ -174,9 +178,7 @@ select {
 }
 
 .cn-toast-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Chat-UI-matched Markdown rendering */
@@ -525,4 +527,48 @@ select {
 
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--cn-fg) 30%, transparent);
+}
+
+.cn-toast .cn-chip-btn {
+  flex-shrink: 0;
+  height: auto;
+  min-height: 22px;
+  max-width: 45%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cn-link);
+  outline-offset: -2px;
+}
+
+input::placeholder {
+  color: var(--cn-muted-fg);
+  opacity: 1;
+}
+
+@media (any-pointer: coarse) {
+  button, input:not([type="checkbox"]), .cn-task-label, .cn-summary, .pn-paste-zone {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  button {
+    justify-content: center;
+  }
+
+  .cn-toast .cn-chip-btn {
+    min-height: 44px;
+  }
+
+  .cn-heading-wrap .cn-hover-btn {
+    opacity: 1;
+  }
+
+  .cn-task-label {
+    align-items: center;
+  }
+
+  .cn-task-box {
+    margin-top: 0;
+  }
 }

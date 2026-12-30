@@ -56,8 +56,8 @@ function initStaticLabels() {
   btnExportAll.title = S.exportAll
   elPasteZoneLabel.textContent = S.pasteHereBox
   elSearch.placeholder = S.searchPlaceholder
-  document.getElementById('pn-empty-title').textContent = S.panelEmptyTitle
-  document.getElementById('pn-empty-desc').textContent = S.panelEmptyDesc
+  elCount.textContent = S.loading
+  elSearch.setAttribute('aria-label', S.searchPlaceholder)
 }
 
 function showToast(message, actionLabel = null, onAction = null, durationMs = 3600) {
@@ -229,6 +229,7 @@ async function loadSettings() {
 
 function updateAppendButton() {
   btnAppendMode.textContent = state.appendMode ? `↳ ${S.appendModeOn}` : S.appendModeOff
+  btnAppendMode.setAttribute('aria-pressed', String(state.appendMode))
   btnAppendMode.classList.toggle('active', state.appendMode)
   btnAppendMode.classList.toggle('success', state.appendMode)
 }
@@ -279,12 +280,19 @@ function renderFilters() {
     btn.type = 'button'
     btn.className = `pn-filter-pill${state.filter === p.id ? ' active' : ''}`
     btn.textContent = p.label
+    btn.title = p.label
+    btn.setAttribute('aria-pressed', String(state.filter === p.id))
     btn.addEventListener('click', () => {
       state.filter = p.id
       render()
+      elFilterBar.querySelector('.active')?.focus()
     })
     elFilterBar.appendChild(btn)
   }
+}
+
+function findCard(id) {
+  return elList.querySelector('[data-clip-id="' + CSS.escape(id) + '"]')
 }
 
 function render() {
@@ -294,6 +302,11 @@ function render() {
 
   const items = filteredClips()
   const isEmpty = items.length === 0
+  if (isEmpty) {
+    const filtered = state.clips.length > 0
+    document.getElementById('pn-empty-title').textContent = filtered ? S.noMatches : S.panelEmptyTitle
+    document.getElementById('pn-empty-desc').textContent = filtered ? S.changeFilter : S.panelEmptyDesc
+  }
   elList.classList.toggle('hidden', isEmpty)
   elEmpty.classList.toggle('hidden', !isEmpty)
   elList.innerHTML = ''
@@ -315,15 +328,21 @@ function render() {
     const meta = document.createElement('div')
     meta.className = 'pn-card-meta'
 
-    const titleEl = document.createElement('div')
+    const canToggle = !isEditing && (clip.markdown || '').length >= 480
+    const titleEl = document.createElement(canToggle ? 'button' : 'div')
     titleEl.className = 'pn-card-title'
     titleEl.textContent = clip.title || deriveTitleFromMarkdown(clip.markdown, S.untitledClip)
     titleEl.title = titleEl.textContent
-    titleEl.addEventListener('click', () => {
-      if (state.expandedIds.has(clip.id)) state.expandedIds.delete(clip.id)
-      else state.expandedIds.add(clip.id)
-      render()
-    })
+    if (canToggle) {
+      titleEl.type = 'button'
+      titleEl.setAttribute('aria-expanded', String(isExpanded))
+      titleEl.addEventListener('click', () => {
+        if (isExpanded) state.expandedIds.delete(clip.id)
+        else state.expandedIds.add(clip.id)
+        render()
+        findCard(clip.id)?.querySelector('.pn-card-title')?.focus()
+      })
+    }
 
     const sub = document.createElement('div')
     sub.className = 'pn-card-sub'
@@ -343,10 +362,12 @@ function render() {
     btnPin.className = `pn-icon-btn${clip.pinned ? ' active' : ''}`
     btnPin.textContent = clip.pinned ? '★' : '☆'
     btnPin.title = clip.pinned ? S.unpin : S.pin
+    btnPin.setAttribute('aria-label', btnPin.title)
     btnPin.addEventListener('click', async () => {
       clip.pinned = !clip.pinned
       await persistIndexOnly()
       render()
+      findCard(clip.id)?.querySelector('.pn-card-head button.pn-icon-btn')?.focus()
     })
 
     const btnCopy = document.createElement('button')
@@ -362,6 +383,7 @@ function render() {
     const btnEdit = document.createElement('button')
     btnEdit.type = 'button'
     btnEdit.className = `pn-icon-btn${isEditing ? ' active' : ''}`
+    btnEdit.classList.add('pn-edit')
     btnEdit.textContent = isEditing ? S.done : S.edit
     btnEdit.addEventListener('click', async () => {
       if (isEditing) {
@@ -375,6 +397,7 @@ function render() {
         state.expandedIds.add(clip.id)
       }
       render()
+      if (isEditing) findCard(clip.id)?.querySelector('.pn-edit')?.focus()
     })
 
     const btnDel = document.createElement('button')
@@ -383,10 +406,12 @@ function render() {
     btnDel.className = `pn-icon-btn${armed ? ' danger-arm' : ''}`
     btnDel.textContent = armed ? '?' : '✕'
     btnDel.title = armed ? S.confirmDelete : S.delete
+    btnDel.setAttribute('aria-label', btnDel.title)
     btnDel.addEventListener('click', async () => {
       if (state.armedDeleteId !== clip.id) {
         state.armedDeleteId = clip.id
         render()
+        findCard(clip.id)?.querySelector('.danger-arm')?.focus()
         setTimeout(() => {
           if (state.armedDeleteId === clip.id) {
             state.armedDeleteId = null
@@ -431,6 +456,7 @@ function render() {
     if (isEditing) {
       const ta = document.createElement('textarea')
       ta.className = 'pn-card-editor'
+      ta.setAttribute('aria-label', S.edit)
       ta.value = clip.markdown || ''
       ta.spellcheck = false
       ta.addEventListener('input', () => {
@@ -447,7 +473,7 @@ function render() {
         handleTextareaSmartPaste(e, ta, clip, titleEl)
       })
       body.appendChild(ta)
-      requestAnimationFrame(() => ta.focus())
+      if (!state.armedDeleteId) requestAnimationFrame(() => ta.focus())
     } else {
       const rendered = renderMarkdown(clip.markdown || '', S)
       state.renderedMap.set(clip.id, rendered)
@@ -472,6 +498,7 @@ function render() {
       const rm = document.createElement('button')
       rm.type = 'button'
       rm.className = 'pn-tag-rm'
+      rm.setAttribute('aria-label', S.delete + ' #' + tag)
       rm.textContent = '×'
       rm.addEventListener('click', async () => {
         clip.tags = (clip.tags || []).filter((t) => t !== tag)
@@ -503,16 +530,14 @@ function render() {
     const footRight = document.createElement('div')
     footRight.className = 'pn-card-actions'
 
-    if (!isEditing && (clip.markdown || '').length >= 480) {
+    if (canToggle) {
       const btnToggle = document.createElement('button')
       btnToggle.type = 'button'
       btnToggle.className = 'pn-icon-btn'
       btnToggle.textContent = isExpanded ? '▲' : '▼'
-      btnToggle.addEventListener('click', () => {
-        if (state.expandedIds.has(clip.id)) state.expandedIds.delete(clip.id)
-        else state.expandedIds.add(clip.id)
-        render()
-      })
+      btnToggle.setAttribute('aria-label', isExpanded ? S.collapse : S.expand)
+      btnToggle.setAttribute('aria-expanded', String(isExpanded))
+      btnToggle.addEventListener('click', () => titleEl.click())
       footRight.appendChild(btnToggle)
     }
 
@@ -698,6 +723,7 @@ async function handleGlobalPaste(event) {
     createdAt: now,
     updatedAt: now
   }
+  clearFilters()
   state.clips.unshift(clip)
   state.expandedIds.add(clip.id)
   await persistClip(clip)
@@ -735,6 +761,12 @@ async function exportMarkdown(text, filename) {
   }
 }
 
+function clearFilters() {
+  state.filter = 'all'
+  state.query = ''
+  elSearch.value = ''
+}
+
 function wireEvents() {
   btnAppendMode.addEventListener('click', () => {
     state.appendMode = !state.appendMode
@@ -752,6 +784,7 @@ function wireEvents() {
       createdAt: now,
       updatedAt: now
     }
+    clearFilters()
     state.clips.unshift(clip)
     state.editingId = clip.id
     state.expandedIds.add(clip.id)
@@ -790,7 +823,7 @@ function wireEvents() {
 
 async function boot() {
   initStaticLabels()
-  wireEvents()
+  document.querySelector('.pn-header').inert = true
   // Waiting on host settings/storage ensures Orca's hello message (with orca.locale) has arrived
   await loadSettings()
   S = createStrings()
@@ -804,6 +837,8 @@ async function boot() {
 
   await loadClips()
   render()
+  document.querySelector('.pn-header').inert = false
+  wireEvents()
 }
 
 boot()

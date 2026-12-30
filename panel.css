@@ -14,6 +14,8 @@
 }
 
 .pn-header {
+  max-height: 60%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -24,6 +26,7 @@
 }
 
 .pn-header-top {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -34,7 +37,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
 }
 
 .pn-title {
@@ -127,6 +129,7 @@
 }
 
 .pn-filters {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -135,6 +138,10 @@
 }
 
 .pn-filter-pill {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   height: 21px;
   padding: 0 8px;
   border-radius: 99px;
@@ -169,11 +176,13 @@
 }
 
 .pn-empty {
+  min-height: 0;
+  overflow: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   padding: 28px 20px;
   text-align: center;
   color: var(--cn-muted-fg);
@@ -228,12 +237,21 @@
 }
 
 .pn-card-title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
   font-size: 12.5px;
   font-weight: 650;
   color: var(--cn-fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+button.pn-card-title {
   cursor: pointer;
 }
 
@@ -332,6 +350,7 @@
 }
 
 .pn-tags {
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -339,6 +358,8 @@
 }
 
 .pn-tag {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -350,6 +371,7 @@
 }
 
 .pn-tag-rm {
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--cn-muted-fg);
@@ -393,4 +415,22 @@
 .pn-card .cn-table thead th,
 .pn-card .cn-table tbody td {
   padding: 6px 8px;
+}
+
+@media (any-pointer: coarse) {
+  .pn-card-head {
+    flex-wrap: wrap;
+  }
+
+  .pn-card-meta {
+    flex-basis: 100%;
+  }
+
+  .pn-card-actions {
+    margin-left: auto;
+  }
+
+  .pn-card-body.collapsed {
+    max-height: 300px;
+  }
 }
