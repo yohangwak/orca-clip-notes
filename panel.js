@@ -336,12 +336,14 @@ function render() {
     if (canToggle) {
       titleEl.type = 'button'
       titleEl.setAttribute('aria-expanded', String(isExpanded))
-      titleEl.addEventListener('click', () => {
-        if (isExpanded) state.expandedIds.delete(clip.id)
-        else state.expandedIds.add(clip.id)
-        render()
-        findCard(clip.id)?.querySelector('.pn-card-title')?.focus()
-      })
+      titleEl.addEventListener('click', () => toggleExpanded('.pn-card-title'))
+    }
+
+    function toggleExpanded(selector, preventScroll = false) {
+      if (isExpanded) state.expandedIds.delete(clip.id)
+      else state.expandedIds.add(clip.id)
+      render()
+      findCard(clip.id)?.querySelector(selector)?.focus({ preventScroll })
     }
 
     const sub = document.createElement('div')
@@ -397,7 +399,7 @@ function render() {
         state.expandedIds.add(clip.id)
       }
       render()
-      if (isEditing) findCard(clip.id)?.querySelector('.pn-edit')?.focus()
+      findCard(clip.id)?.querySelector(isEditing ? '.pn-edit' : '.pn-card-editor')?.focus()
     })
 
     const btnDel = document.createElement('button')
@@ -473,7 +475,6 @@ function render() {
         handleTextareaSmartPaste(e, ta, clip, titleEl)
       })
       body.appendChild(ta)
-      if (!state.armedDeleteId) requestAnimationFrame(() => ta.focus())
     } else {
       const rendered = renderMarkdown(clip.markdown || '', S)
       state.renderedMap.set(clip.id, rendered)
@@ -537,7 +538,10 @@ function render() {
       btnToggle.textContent = isExpanded ? '▲' : '▼'
       btnToggle.setAttribute('aria-label', isExpanded ? S.collapse : S.expand)
       btnToggle.setAttribute('aria-expanded', String(isExpanded))
-      btnToggle.addEventListener('click', () => titleEl.click())
+      btnToggle.addEventListener('click', (event) => {
+        // Keep the newly revealed text in view on pointer expansion.
+        toggleExpanded('.pn-card-foot [aria-expanded]', !isExpanded && event.detail > 0)
+      })
       footRight.appendChild(btnToggle)
     }
 
@@ -699,7 +703,9 @@ async function handleGlobalPaste(event) {
     target.updatedAt = now
     state.expandedIds.add(target.id)
     await persistClip(target)
+    if (!filteredClips().includes(target)) clearFilters()
     render()
+    findCard(target.id)?.scrollIntoView({ block: 'nearest' })
 
     showToast(
       S.pasteAppended,
@@ -728,6 +734,7 @@ async function handleGlobalPaste(event) {
   state.expandedIds.add(clip.id)
   await persistClip(clip)
   render()
+  findCard(clip.id)?.scrollIntoView({ block: 'nearest' })
 
   showToast(
     `${S.clipSaved}${stats.tables ? ` (${S.statTables(stats.tables)})` : ''}`,
@@ -790,6 +797,7 @@ function wireEvents() {
     state.expandedIds.add(clip.id)
     await persistClip(clip)
     render()
+    findCard(clip.id)?.querySelector('.pn-card-editor')?.focus()
   })
 
   btnExportAll.addEventListener('click', () => {
