@@ -4,8 +4,8 @@
   "execution": "sandboxed-ui",
   "id": "clip-notes",
   "name": "Clip Notes",
-  "version": "1.0.0",
-  "description": "Chat clipper & Markdown scrapbook for Orca. Drag-copy any snippet from Orca Chat or the web (tables, partial rows, headings, inline code, code blocks, lists, math, TSV) into clean GFM Markdown—with 1-click table MD/CSV copy, section copy, tags, and a companion Markdown editor. 100% local, sandboxed-ui.",
+  "version": "1.0.1",
+  "description": "Chat clipper & Markdown scrapbook for Orca. Drag-copy tables, partial rows, code, math, or TSV into clean GFM cards—1-click Copy MD/CSV, section copy, tags, and a .md editor. Local & sandboxed-ui.",
   "author": {
     "name": "Yohan Gwak",
     "url": "https://github.com/yohangwak"

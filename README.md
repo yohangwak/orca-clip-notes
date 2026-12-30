@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://orca.dev/plugins/yohangwak.clip-notes?catalog=community"><strong>Open in Orca</strong></a>
+  <a href="https://orca.dev/plugins/yohangwak/orca-clip-notes"><strong>Open in Orca</strong></a>
   &nbsp;·&nbsp;
   <a href="#visual-tour">Visual Tour</a>
   &nbsp;·&nbsp;
