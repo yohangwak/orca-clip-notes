@@ -73,6 +73,7 @@ function initStaticLabels() {
   btnViewPreview.textContent = S.preview
   btnViewSplit.textContent = S.split
   btnViewSource.textContent = S.source
+  elSourceEditor.setAttribute('aria-label', S.source)
   btnOutline.textContent = S.outline
   btnFormatTables.textContent = S.formatTables
   btnCopyAll.textContent = S.copyMd
@@ -259,6 +260,10 @@ function setView(mode, { persist = true } = {}) {
   btnViewSplit.classList.toggle('active', valid === 'split')
   btnViewSource.classList.toggle('active', valid === 'source')
 
+  for (const button of [btnViewPreview, btnViewSplit, btnViewSource]) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === valid))
+  }
+
   elWorkspace.classList.toggle('mode-split', valid === 'split')
   elSourcePane.classList.toggle('hidden', valid === 'preview')
   elPreviewPane.classList.toggle('hidden', valid === 'source')
@@ -273,6 +278,7 @@ function setView(mode, { persist = true } = {}) {
 
 function updateSmartPasteUI() {
   btnSmartPaste.textContent = state.smartPaste ? `✦ ${S.smartPasteOn}` : S.smartPasteOff
+  btnSmartPaste.setAttribute('aria-pressed', String(state.smartPaste))
   btnSmartPaste.classList.toggle('active', state.smartPaste)
   btnSmartPaste.classList.toggle('success', state.smartPaste)
   elStatusPasteMode.textContent = state.smartPaste ? `✦ ${S.smartPasteOn}` : S.smartPasteOff
@@ -280,6 +286,7 @@ function updateSmartPasteUI() {
 
 function renderOutline() {
   elOutlineDrawer.classList.toggle('hidden', !state.showOutline)
+  btnOutline.setAttribute('aria-expanded', String(state.showOutline))
   btnOutline.classList.toggle('active', state.showOutline)
   if (!state.showOutline) return
 
@@ -351,6 +358,9 @@ function renderAll() {
     if (!isEmpty) {
       state.rendered = renderMarkdown(state.text, S)
       elPreviewContent.innerHTML = state.rendered.html
+      if (state.readOnly) {
+        for (const box of elPreviewContent.querySelectorAll('.cn-task-box')) box.disabled = true
+      }
     } else {
       state.rendered = { html: '', tables: [], codeBlocks: [] }
       elPreviewContent.innerHTML = ''
@@ -609,7 +619,7 @@ function wireEvents() {
   // Tab indentation in source textarea
   elSourceEditor.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab' && !state.readOnly && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
       const start = elSourceEditor.selectionStart
       const end = elSourceEditor.selectionEnd
@@ -720,13 +730,22 @@ async function loadSettings() {
 
 async function boot() {
   initStaticLabels()
-  wireEvents()
+  const toolbar = document.querySelector('.ed-toolbar')
+  toolbar.inert = true
+  elPreviewContent.textContent = S.loading
 
   if (window.orca && window.orca.document && typeof window.orca.document.session === 'function') {
-    const session = await window.orca.document.session({
-      debounceMs: 220,
-      merge: (base, outside, mine) => mergeMarkdownDocuments(base, outside, mine)
-    })
+    let session
+    try {
+      session = await window.orca.document.session({
+        debounceMs: 220,
+        merge: (base, outside, mine) => mergeMarkdownDocuments(base, outside, mine)
+      })
+    } catch {
+      elPreviewContent.setAttribute('role', 'alert')
+      elPreviewContent.textContent = S.openError
+      return
+    }
     // Re-resolve locale now that Orca's hello envelope (with orca.locale) has definitely arrived
     S = createStrings()
     initStaticLabels()
@@ -781,6 +800,8 @@ async function boot() {
     updateSmartPasteUI()
     setView(state.settings.defaultEditorView || 'preview', { persist: false })
   }
+  toolbar.inert = false
+  wireEvents()
 }
 
 boot()
